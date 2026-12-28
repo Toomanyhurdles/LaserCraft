@@ -8,13 +8,32 @@
 **Laser / Engraver Software for Everyone - Written in Rust.**
 
 An open-source laser design and control app: a laser workflow with Photoshop-style image tools and Onshape-style
-CAD sketching, that opens LightBurn projects. Runs on Linux, Windows, macOS and in the browser.
+CAD sketching, that opens LightBurn projects and keeps all the sheets of a big project in one file.
 
-**[Download](https://github.com/Toomanyhurdles/LaserCraft/releases/latest)** · [Try it in your browser](https://toomanyhurdles.github.io/LaserCraft/)
+**[Download for Linux](https://github.com/Toomanyhurdles/LaserCraft/releases/latest)** · [Many sheets, one file](#many-sheets-one-file) · [Features](#features)
 
 > LaserCraft is a renamed fork of [BurnCraft](https://github.com/amruthwo/BurnCraft) by amruthwo, forked in December 2026.
 
-![LaserCraft's main window: menus and toolbars, drawing tools, a design on the laser bed, and the Cuts / Layers and Laser panels](docs/screenshot.png)
+![LaserCraft with a project of five sheets side by side. Sheet 4 has a red frame, and its name is on the green Start button](docs/screenshot.png)
+
+## Many sheets, one file
+
+A big project rarely fits on one sheet of material. With a separate file for every sheet, it soon gets hard to keep
+track of what belongs together and what has been cut.
+
+In LaserCraft, every sheet is an **artboard**. They lie side by side in one window, and one `.lcab` file saves them
+all. The picture above is one project: five sheets of 900 × 600 mm, in one file.
+
+* **Click a sheet to choose what burns.** It gets a red frame, and its name shows on the Start button. Only that
+  sheet burns.
+* **See what's done.** With a Ruida or G-code laser, a finished sheet gets a tick and the next one is selected.
+  The laser never starts by itself: change the sheet, then press Start.
+* **Bring in the files you already have.** Add several at once (LightBurn projects, SVG, DXF, PDF or pictures), and
+  each becomes its own artboard.
+* **Use different materials.** All sheets share the same speed and power for each color, or a sheet can have its own.
+* **Move things around.** Name, copy, resize and arrange artboards, and drag parts from one sheet to another.
+
+More about it: [how artboards work](help/09-artboards.md).
 
 > [!WARNING]
 > **LaserCraft is rough around the edges.** It's a hobby project for tinkerers, and you should expect bugs.
@@ -38,9 +57,7 @@ with **Preview** and **Frame** at low power before burning it for real.
 
 ## Features
 
-* Artboards: many sheets side by side in one window and one `.lcab` file. The selected one (red frame) burns; it is
-  ticked when it's done, and the next one is selected. Each can have its own name, size, speed and power, and
-  several files can be added at once, each as an artboard.
+* Artboards: [many sheets in one window and one file](#many-sheets-one-file).
 * Its own project files (`.lcab`: everything kept, pictures stored as real files, a preview picture), and
   LightBurn projects (opens and saves `.lbrn2`, reads older `.lbrn`).
 * SVG: import or drop `.svg` files, or paste SVG from a drawing program or browser, keeping sizes, curves,
@@ -104,30 +121,15 @@ with **Preview** and **Frame** at low power before burning it for real.
 
 ## Download
 
-Get the latest version from [Releases](https://github.com/Toomanyhurdles/LaserCraft/releases):
+**[LaserCraft-x86_64.AppImage](https://github.com/Toomanyhurdles/LaserCraft/releases/latest/download/LaserCraft-x86_64.AppImage)**
+is one file for Linux on a normal 64-bit PC (Linux Mint 22, Ubuntu 24.04 or newer). There is nothing to install:
 
-| Platform | x86_64 | arm64 | riscv64 | Formats |
-|---|---|---|---|---|
-| Linux | ✓ | ✓ | ✓ | .deb, .rpm (x86_64, arm64), .flatpak (x86_64), portable .tar.gz (all) |
-| Windows | ✓ | ✓ | | .msi (x86_64), setup .exe, portable .zip |
-| FreeBSD | ✓ | ✓ | | portable .tar.gz (USB lasers not supported yet) |
-| macOS | ✓ | ✓ | | universal .dmg and zipped .app |
-| Web / PWA | wasm32 | | | static site (installable; GRBL lasers over Web Serial in Chrome/Edge) |
+1. Download it, right-click it and choose *Properties*.
+2. On the *Permissions* tab, allow it to run as a program.
+3. Double-click it.
 
-FreeBSD arm64 is built on an emulated machine, so it's added to each release a few hours after the other files.
-FreeBSD riscv64 and AppImages aren't available yet.
-
-**Try it in your browser:** <https://toomanyhurdles.github.io/LaserCraft/>. You can open projects and pictures (or drop
-them on the page), and saving or exporting downloads the file. Settings are kept in the browser. In Chrome or Edge
-a GRBL laser can be connected over Web Serial (Laser panel → Choose port); it can't use USB lasers (K40, galvo), a
-camera or make AI outlines, so use the desktop app for those.
-
-> **Laser control in the browser is experimental.** It's new and little tested. Stay with the laser and keep its
-> emergency stop or power switch within reach. If the tab is closed, the browser crashes or the computer sleeps
-> mid-job, the laser stops getting commands and may stop with the beam on. For long jobs, use the desktop app.
-
-The installers aren't code-signed. On **Windows**, SmartScreen may warn you: choose *More info → Run anyway*.
-On **macOS**, right-click the app and choose *Open* the first time.
+All versions are on the [Releases](https://github.com/Toomanyhurdles/LaserCraft/releases) page. There are no
+ready-made files for Windows, macOS or other systems yet, but you can build LaserCraft for them yourself.
 
 ## Build from source
 
@@ -139,10 +141,14 @@ Every platform is built by `.github/workflows/release.yml` when a `v*` tag is pu
 `cargo packager --release` (installers), `cargo generate-rpm` (.rpm),
 `flatpak-builder build packaging/flatpak/org.lasercraft.LaserCraft.yml` (Flatpak), `trunk build --release web/index.html` (web).
 
+> **Laser control in the web version is experimental.** It works with GRBL lasers in Chrome or Edge only. Stay with the
+> laser and keep its emergency stop or power switch within reach. If the tab is closed, the browser crashes or the
+> computer sleeps mid-job, the laser stops getting commands and may stop with the beam on.
+
 ## Command line
 
 ```
-lasercraft [project.lbrn2 | image.png]
+lasercraft [project.lcab | project.lbrn2 | image.png]
 lasercraft --mcp
 lasercraft --vectorize picture.png picture.svg
 lasercraft --screenshot out.png
