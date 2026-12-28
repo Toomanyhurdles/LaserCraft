@@ -1,8 +1,8 @@
-//! LaserCraft's own project file, `.burn`: a zip holding
+//! LaserCraft's own project file, `.lcab` (`.burn` before version 0.3): a zip holding
 //!
 //! - `lasercraft.json`: the format name and version, the LaserCraft that wrote it, and the whole project
 //!   (shapes, layers and their settings, and everything LaserCraft-only: relations, editable offsets and arrays,
-//!   variable text, notes). Fields this version doesn't know are kept and written back.
+//!   variable text, notes, artboards). Fields this version doesn't know are kept and written back.
 //! - `images/…`: the pictures as real PNG / JPEG files (exactly as they came in).
 //! - `thumbnail.png`: a small picture of the design.
 //!
@@ -51,6 +51,14 @@ pub fn looks_like(data: &[u8]) -> bool {
 
 /// The project as a `.burn` file.
 pub fn save(doc: &Document, kept: &[Node]) -> Result<Vec<u8>, String> {
+    // every artboard's own layer settings back in their artboard, the shared ones in the project
+    let parked;
+    let doc = if doc.any_own() {
+        parked = doc.parked();
+        &parked
+    } else {
+        doc
+    };
     let mut images = Images::default();
     let mut project = Map::new();
     if let Some(t) = &doc.title {
@@ -77,6 +85,10 @@ pub fn save(doc: &Document, kept: &[Node]) -> Result<Vec<u8>, String> {
     }
     project.insert("layers".into(), Value::Array(doc.cuts.iter().map(cut_json).collect()));
     project.insert("shapes".into(), Value::Array(doc.shapes.iter().map(|s| shape_json(s, &mut images)).collect()));
+    if !doc.boards.is_empty() {
+        project.insert("artboards".into(), Value::Array(doc.boards.iter().map(board_json).collect()));
+        project.insert("selected_artboard".into(), json!(doc.board));
+    }
     for (k, v) in crate::relations::to_file(doc) {
         let key = match k {
             "BcRelations" => "relations",
@@ -127,6 +139,14 @@ pub fn save(doc: &Document, kept: &[Node]) -> Result<Vec<u8>, String> {
         z.finish().map_err(|e| e.to_string())?;
     }
     Ok(out.into_inner())
+}
+
+fn board_json(b: &crate::boards::Artboard) -> Value {
+    let mut m = json!({ "name": b.name, "x": b.at.x, "y": b.at.y, "width": b.w, "height": b.h, "fits_bed": b.fits_bed, "done": b.done });
+    if let Some(own) = &b.own {
+        m["own_layers"] = Value::Array(own.iter().map(cut_json).collect());
+    }
+    m
 }
 
 /// Pictures collected while writing: each distinct picture once.
@@ -234,6 +254,9 @@ fn shape_json(s: &Shape, images: &mut Images) -> Value {
     if !s.name.is_empty() {
         o.insert("name".into(), json!(s.name));
     }
+    if !s.starts.is_empty() {
+        o.insert("start_points".into(), json!(s.starts.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()));
+    }
     if !s.tabs.is_empty() {
         o.insert("tabs".into(), json!(s.tabs.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()));
     }
@@ -296,47 +319,47 @@ fn thumbnail(doc: &Document) -> Option<Vec<u8>> {
 
 /// Read a `.burn` file.
 pub fn load(data: &[u8]) -> Result<Loaded, String> {
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|_| "This isn't a LaserCraft project (.burn) file, or it's damaged.".to_string())?;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|_| "This isn't a LaserCraft project (.lcab) file, or it's damaged.".to_string())?;
     if zip.len() > MAX_ENTRIES {
-        return Err("This .burn file has too many parts to be a LaserCraft project.".into());
+        return Err("This project file has too many parts to be a LaserCraft project.".into());
     }
     let mut json_text: Option<String> = None;
     let mut images: std::collections::HashMap<String, Vec<u8>> = Default::default();
     let mut total: u64 = 0;
     for i in 0..zip.len() {
-        let mut f = zip.by_index(i).map_err(|e| format!("This .burn file is damaged: {e}"))?;
-        let name = f.name().map(|n| n.to_string()).map_err(|_| "This .burn file has a part with an unreadable name, so it wasn't opened.".to_string())?;
+        let mut f = zip.by_index(i).map_err(|e| format!("This project file is damaged: {e}"))?;
+        let name = f.name().map(|n| n.to_string()).map_err(|_| "This project file has a part with an unreadable name, so it wasn't opened.".to_string())?;
         // refuse odd names (paths that climb out or start at the root), and only read the expected parts
         if f.enclosed_name().is_none() || name.contains('\\') || name.starts_with('/') || name.split('/').any(|p| p == "..") {
-            return Err(format!("This .burn file has a part with an unsafe name ({name}), so it wasn't opened."));
+            return Err(format!("This project file has a part with an unsafe name ({name}), so it wasn't opened."));
         }
         let wanted = name == ENTRY || name == OLD_ENTRY || name.strip_prefix("images/").is_some_and(safe_image_name);
         if !wanted {
             continue;
         }
         if f.size() > MAX_ENTRY {
-            return Err(format!("A part of this .burn file is too big ({name})."));
+            return Err(format!("A part of this project file is too big ({name})."));
         }
         let mut buf = Vec::new();
         // the size in the header can lie: never read more than the limit
-        (&mut f).take(MAX_ENTRY + 1).read_to_end(&mut buf).map_err(|e| format!("This .burn file is damaged: {e}"))?;
+        (&mut f).take(MAX_ENTRY + 1).read_to_end(&mut buf).map_err(|e| format!("This project file is damaged: {e}"))?;
         if buf.len() as u64 > MAX_ENTRY {
-            return Err(format!("A part of this .burn file is too big ({name})."));
+            return Err(format!("A part of this project file is too big ({name})."));
         }
         total += buf.len() as u64;
         if total > MAX_TOTAL {
-            return Err("This .burn file unpacks to more than 1 GB, so it wasn't opened.".into());
+            return Err("This project file unpacks to more than 1 GB, so it wasn't opened.".into());
         }
         if name == ENTRY || name == OLD_ENTRY {
-            json_text = Some(String::from_utf8(buf).map_err(|_| "This .burn file's project data is damaged.".to_string())?);
+            json_text = Some(String::from_utf8(buf).map_err(|_| "This project file's project data is damaged.".to_string())?);
         } else {
             images.insert(name, buf);
         }
     }
-    let text = json_text.ok_or("This .burn file has no project in it.")?;
-    let file: Value = serde_json::from_str(&text).map_err(|e| format!("This .burn file's project data is damaged: {e}"))?;
+    let text = json_text.ok_or("This project file has no project in it.")?;
+    let file: Value = serde_json::from_str(&text).map_err(|e| format!("This project file's project data is damaged: {e}"))?;
     if !matches!(file.get("format").and_then(|v| v.as_str()), Some(FORMAT | OLD_FORMAT)) {
-        return Err("This isn't a LaserCraft project (.burn) file.".into());
+        return Err("This isn't a LaserCraft project (.lcab) file.".into());
     }
     let mut warnings = Vec::new();
     let version = file.get("format_version").and_then(|v| v.as_u64()).unwrap_or(1);
@@ -344,7 +367,7 @@ pub fn load(data: &[u8]) -> Result<Loaded, String> {
         let by = file.get("written_by").and_then(|v| v.as_str()).unwrap_or("a newer LaserCraft");
         warnings.push(format!("This project was made by a newer LaserCraft ({by}). Everything this version understands was opened; update LaserCraft to see the rest."));
     }
-    let p = file.get("project").and_then(|v| v.as_object()).ok_or("This .burn file has no project in it.")?;
+    let p = file.get("project").and_then(|v| v.as_object()).ok_or("This project file has no project in it.")?;
     let mut doc = Document::default();
     let mut ctx = ReadCtx { images: &images, warnings: &mut warnings };
     doc.title = p.get("title").and_then(|v| v.as_str()).map(String::from);
@@ -371,6 +394,11 @@ pub fn load(data: &[u8]) -> Result<Loaded, String> {
         }
     }
     doc.cuts.sort_by_key(|c| c.index);
+    if let Some(Value::Array(a)) = p.get("artboards") {
+        doc.boards = a.iter().filter_map(|v| v.as_object()).take(crate::boards::MAX_BOARDS).enumerate().map(|(i, m)| board_from(m, i)).collect();
+        doc.board = p.get("selected_artboard").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        doc = doc.unparked();
+    }
     if let Some(Value::Array(a)) = p.get("shapes") {
         doc.shapes = a.iter().filter_map(|v| v.as_object()).filter_map(|o| ctx.shape(o, 0)).collect();
     }
@@ -380,7 +408,7 @@ pub fn load(data: &[u8]) -> Result<Loaded, String> {
         doc.vartext = v;
     }
     // fields this version doesn't know: kept, to be written back
-    const KNOWN: &[&str] = &["title", "notes", "material_height", "mirror_x", "mirror_y", "lbrn_attributes", "lbrn_other", "layers", "shapes", "relations", "offsets", "arrays", "variable_text"];
+    const KNOWN: &[&str] = &["title", "notes", "material_height", "mirror_x", "mirror_y", "lbrn_attributes", "lbrn_other", "layers", "shapes", "relations", "offsets", "arrays", "variable_text", "artboards", "selected_artboard"];
     for (k, v) in p.iter().filter(|(k, _)| !KNOWN.contains(&k.as_str())) {
         doc.extra_root.push((format!("{KEEP}{k}"), v.to_string()));
     }
@@ -406,6 +434,27 @@ fn b(o: &Map<String, Value>, k: &str, d: bool) -> bool {
 fn pt(v: &Value) -> Option<P2> {
     let a = v.as_array()?;
     Some(p2(a.first()?.as_f64()?, a.get(1)?.as_f64()?))
+}
+
+fn board_from(m: &Map<String, Value>, i: usize) -> crate::boards::Artboard {
+    use crate::boards::{Artboard, MAX_SIDE, MIN_SIDE};
+    let place = |k: &str| f(m, k, 0.0).clamp(-1e6, 1e6);
+    let side = |k: &str, d: f64| f(m, k, d).clamp(MIN_SIDE, MAX_SIDE);
+    let name: String = s(m, "name").chars().filter(|c| !c.is_control()).take(60).collect();
+    let mut a = Artboard::new(if name.trim().is_empty() { format!("Artboard {}", i + 1) } else { name }, p2(place("x"), place("y")), side("width", 300.0), side("height", 200.0));
+    a.fits_bed = b(m, "fits_bed", false);
+    a.done = b(m, "done", false);
+    if let Some(Value::Array(l)) = m.get("own_layers") {
+        let mut cuts: Vec<CutSetting> = Vec::new();
+        for c in l.iter().filter_map(|v| v.as_object()) {
+            let c = cut_from(c);
+            cuts.retain(|x| x.index != c.index);
+            cuts.push(c);
+        }
+        cuts.sort_by_key(|c| c.index);
+        a.own = Some(cuts);
+    }
+    a
 }
 
 fn cut_from(c: &Map<String, Value>) -> CutSetting {
@@ -531,6 +580,7 @@ impl ReadCtx<'_> {
         sh.locked = b(o, "locked", false);
         sh.name = s(o, "name");
         sh.cut = o.get("settings").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+        sh.starts = o.get("start_points").and_then(|v| v.as_array()).into_iter().flatten().filter_map(pt).filter(|p| p.x.is_finite() && p.y.is_finite()).take(10_000).collect();
         sh.tabs = o.get("tabs").and_then(|v| v.as_array()).into_iter().flatten().filter_map(pt).filter(|p| p.x.is_finite() && p.y.is_finite()).take(10_000).collect();
         if let Some(Value::Object(m)) = o.get("lbrn_attributes") {
             sh.extra_attrs = m.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string())).collect();

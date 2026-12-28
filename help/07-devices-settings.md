@@ -7,12 +7,29 @@ Open **Settings** (gear icon, top right):
 - **Controller**: G-code controllers (GRBL, GRBL-M3, GRBL-LPC, FluidNC, Smoothieware, Marlin, RepRap/Duet, LinuxCNC, custom G-code), K40 lasers with the M2 Nano board, galvo lasers with an EZCad2 / JCZ board, and Ruida DSP controllers. Trocen, TopWisdom, EZCad3 and BSL galvo controllers are listed but not supported yet.
 - **Origin**: where the laser's (0, 0) is: the front-left corner (the usual), another corner or the center. The cross on the bed, the rulers, the cursor position and the X / Y boxes in Properties count from it. Your design stays where it is on the bed.
   - **G-code lasers (GRBL and others):** choose the point where your laser says X 0 Y 0 (usually where it homes). Frame, Start, jogging and saved G-code are sent counting from there, and the arrows still move the head the way they point. Check it once: jog a little with the arrows and see that the head goes the same way.
-  - **K40, Ruida and galvo lasers:** only the numbering on screen changes. These lasers keep their own home and coordinates, so jobs burn in the same place as before.
+  - **Ruida lasers:** choose the corner the head goes to when you turn the laser on. Jobs are placed from that corner, so this must be right.
+  - **K40 and galvo lasers:** only the numbering on screen changes. These lasers keep their own home and coordinates, so jobs burn in the same place as before.
 - **Work area**, **Max S value** (GRBL $30, usually 1000; Marlin 255), travel speed and dynamic power (M4).
 - **Import LightBurn device (.lbdev)**: reads the laser's name, work area and controller from a LightBurn device profile. Opening or dropping an .lbdev file does the same.
 - **Safety:** Frame traces only what Start will burn, and LaserCraft never sends a move outside the work area. Set the work area to your machine's real size. As a second safety net on GRBL lasers, switch on the machine's own soft limits: send `$20=1` in the console, with `$130` and `$131` set to the bed's width and height in mm (homing must be on, `$22=1`). Press **Home** after connecting if your laser has home switches. **Set origin here** (Laser panel) makes jobs start from where the head is; after homing, LaserCraft remembers where that is and still keeps every move on the bed. **Clear origin** goes back to the laser's own (0, 0) (Settings → **Origin**).
 
 **FreeBSD:** everything works except USB lasers (K40 and galvo), which aren't supported there yet. GRBL over serial, Ruida over the network, and saving G-code or K40 .egv files all work.
+
+## Ruida lasers
+
+**New, and not yet tested on a real laser.** Make the first job small, on scrap, at low power, and keep a hand near the laser's own stop button.
+
+1. In Settings, choose **Ruida** as the controller. Close LightBurn: only one program can use the laser at a time.
+2. In the Laser panel, choose the **Home corner**: the corner the head goes to when you turn the laser on, seen from the front.
+3. Turn the laser on, plug in its USB cable and press **Connect**. LaserCraft finds the port by itself. For a network cable, choose **Network** and type the address shown on the laser's screen.
+4. Check it: press **Frame** and see that the head goes round the right place. If it is mirrored, choose another home corner.
+5. If the laser says its bed has another size, press **Use that size**.
+
+- **Stop** tells the laser to stop, but it goes through the computer and the cable. In an emergency use the laser's own stop button.
+- **Pause** and **Resume** work while a job runs. The time left is an estimate: the laser doesn't say how far it is.
+- **Linux: "doesn't let you use the port"**: open a terminal, type `sudo usermod -aG dialout $USER`, press Enter, then log out and in again. This is needed once.
+- **Max power** is used for cutting, and **Min power** where the head slows down for corners, like in LightBurn. Fills get their run-up from the laser.
+- To delete files stored in the laser, use its own control panel.
 
 ## K40 lasers (M2 Nano board)
 
@@ -59,7 +76,7 @@ Not covered yet: galvo rotaries, and engraving that follows tapered objects.
 
 ## About LaserCraft and updates
 
-Settings → **About LaserCraft** shows the version, how this copy was installed and the computer it runs on. **Check for updates** asks GitHub for a newer version; **Check when LaserCraft starts** does it automatically (only LaserCraft's release list is asked, and nothing about you is sent). A newer version can be downloaded straight away: LaserCraft picks the same kind of file (.rpm, .deb, Flatpak, Windows installer or zip, macOS app, tarball) for the same processor, and checks it against GitHub's checksum. **Install** then opens it with your system's installer; zips and tarballs are unpacked in place of the old copy by hand.
+**Help → Check for Updates** (also in Settings) shows the version, how this copy was installed and the computer it runs on. **Check for updates** asks GitHub for a newer version; **Check when LaserCraft starts** does it automatically (only LaserCraft's release list is asked, and nothing about you is sent). It looks at LaserCraft's own page, github.com/Toomanyhurdles/LaserCraft. A newer version can be downloaded straight away: LaserCraft picks the same kind of file (.rpm, .deb, Flatpak, Windows installer or zip, macOS app, tarball) for the same processor, and checks it against GitHub's checksum. **Install** then opens it with your system's installer; zips and tarballs are unpacked in place of the old copy by hand.
 
 ## Other settings
 
@@ -75,10 +92,10 @@ Settings → **About LaserCraft** shows the version, how this copy was installed
 
 ## Files
 
-- **LaserCraft projects (.burn)** keep everything: shapes, layers and their settings, relations, editable offsets and arrays, variable text and notes. Pictures are kept inside as real PNG or JPEG files (exactly as they came in), with a small preview picture. Fonts aren't put in the file, only their names. New projects save as .burn.
-- **LightBurn projects (.lbrn2)**: LaserCraft opens .lbrn2 and older .lbrn files, and a project opened from one keeps saving as .lbrn2. To change, use **Save As** and choose LaserCraft project (.burn). Sketch relations, editable offsets and arrays go in .lbrn2 files as extra details that LightBurn ignores.
-- **Save As** offers both. If a .burn made by a newer LaserCraft has details this version doesn't know, they're kept when you save it as .burn, and LaserCraft tells you when a .lbrn2 can't hold them.
-- **Open**, **Import** (adds a project's shapes and layers to the open one) and dropping files on the window take .burn too.
+- **LaserCraft projects (.lcab)** keep everything in one file: all artboards, shapes, layers and their settings, relations, editable offsets and arrays, variable text and notes. Pictures are kept inside as real PNG or JPEG files (exactly as they came in), with a small preview picture. Fonts aren't put in the file, only their names. New projects save as .lcab. Older .burn projects still open.
+- **LightBurn projects (.lbrn2)**: LaserCraft opens .lbrn2 and older .lbrn files, and a project opened from one keeps saving as .lbrn2. To change, use **Save As** and choose LaserCraft project (.lcab). Sketch relations, editable offsets and arrays go in .lbrn2 files as extra details that LightBurn ignores.
+- **Save As** offers both. If a .lcab made by a newer LaserCraft has details this version doesn't know, they're kept when you save it as .lcab, and LaserCraft tells you when a .lbrn2 can't hold them.
+- **Open**, **Import** (adds a project's shapes and layers to the open one) and dropping files on the window take .lcab too.
 - Settings and your layer defaults are kept in your user settings folder (%APPDATA%\LaserCraft on Windows).
 
 ## Export

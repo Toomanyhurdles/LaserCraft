@@ -38,7 +38,10 @@ with **Preview** and **Frame** at low power before burning it for real.
 
 ## Features
 
-* Its own project files (`.burn`: everything kept, pictures stored as real files, a preview picture), and
+* Artboards: many sheets side by side in one window and one `.lcab` file. The selected one (red frame) burns; it is
+  ticked when it's done, and the next one is selected. Each can have its own name, size, speed and power, and
+  several files can be added at once, each as an artboard.
+* Its own project files (`.lcab`: everything kept, pictures stored as real files, a preview picture), and
   LightBurn projects (opens and saves `.lbrn2`, reads older `.lbrn`).
 * SVG: import or drop `.svg` files, or paste SVG from a drawing program or browser, keeping sizes, curves,
   transforms and embedded pictures, with each color on its matching layer. Copy puts the selection on the
@@ -75,8 +78,8 @@ with **Preview** and **Frame** at low power before burning it for real.
   console, estimated/elapsed/remaining time. Animated job preview with play and speed controls; G-code export.
   K40 lasers with the M2 Nano board over USB (home, frame, start, stop, `.egv` files; not yet tested on every
   board). Galvo lasers with an EZCad2 / JCZ (LMC) board over USB: fiber, UV and CO2 sources, lens correction
-  files, red-pointer framing (not yet tested on a real machine). Ruida DSP controllers: save `.rd` files or send
-  jobs over the network (pause, stop, frame and home don't work with Ruida yet). Shapes outside the bed are left out.
+  files, red-pointer framing (not yet tested on a real machine). Ruida DSP controllers over USB or the network: frame, start,
+  pause, stop, home, move the head, stored files, and `.rd` files (new, not yet tested on a real laser). Shapes outside the bed are left out.
 * Test & Calibrate: power × speed grids, cut-through ladders, line interval, focus ramp, kerf and fit, picture
   modes, color on metal (MOPA) and fine detail tests, each square with its own settings; a material library to
   save the settings that worked, apply them to layers and share them as a file.
@@ -92,7 +95,7 @@ with **Preview** and **Frame** at low power before burning it for real.
   The network camera address you type is the only place LaserCraft fetches pictures from.
 * Imports EZCad2 projects (`.ezd`): shapes, text, pictures, hatches, and pens as layers.
 * Rotary attachments (roller or chuck, as the Y axis or an A axis; new, not yet tested on real rotaries).
-* Update checker: Settings → About shows the version and can download the matching new release (same package
+* Update checker: Help → Check for Updates shows the version and can download the matching new release (same package
   type and processor), checked against GitHub's checksum. At start LaserCraft asks GitHub for its latest release;
   this can be switched off, and nothing about you is sent.
 * Autosave: copies of unsaved projects in the app's own data folder, offered back after a crash (Recover /
@@ -158,11 +161,13 @@ later version. See [LICENSE](LICENSE).
   by Scorch (GNU GPL v2 or later; its speed-code library is MIT licensed).
 - Galvo (JCZ / LMC board) support and the EZCad2 file layout follow the open-source
   [MeerK40t](https://github.com/meerk40t/meerk40t) project (MIT license).
+- Ruida support follows the protocol as documented by the [EduTech wiki](https://edutechwiki.unige.ch/en/Ruida),
+  MeerK40t and [Ruida Protocol Analyzer](https://github.com/StevenIsaacs/ruida-protocol-analyzer) (MIT license).
 - Their license notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - Contributors: [@0xF1o](https://github.com/0xF1o) (GRBL lasers over Web Serial in the browser) and
   [@3ddruck12](https://github.com/3ddruck12) (the machine origin setting's idea and design). Thank you!
 - SVG files are read with [usvg](https://github.com/linebender/resvg) (MIT / Apache-2.0).
-- PDF files are read and written with [lopdf](https://github.com/J-F-Liu/lopdf) (MIT), `.burn` files use
+- PDF files are read and written with [lopdf](https://github.com/J-F-Liu/lopdf) (MIT), `.lcab` files use
   [zip](https://github.com/zip-rs/zip2) (MIT), and PNG export draws with
   [tiny-skia](https://github.com/linebender/tiny-skia) (BSD-3-Clause).
 

@@ -9,7 +9,7 @@ use crate::icons::Icon;
 use crate::laser::{Cmd, Laser};
 use crate::model::*;
 use crate::theme::{self, ACCENT};
-use egui::{vec2, Color32, RichText, Sense, Stroke, StrokeKind, Ui};
+use egui::{pos2, vec2, Align2, Color32, RichText, Sense, Stroke, StrokeKind, Ui};
 
 fn swatch(ui: &mut Ui, layer: usize, size: f32, selected: bool) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click());
@@ -173,7 +173,7 @@ fn dock(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>, upper: bool) {
             for t in list.iter().copied().filter(|t| *t != SideTab::Console || typed) {
                 let on = t == now_on;
                 let galley = ui.painter().layout_no_wrap(t.label().to_string(), egui::FontId::proportional(12.5), if on { c.text } else { c.weak });
-                let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 18.0, 25.0), Sense::click());
+                let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 13.0, 25.0), Sense::click());
                 if on {
                     ui.painter().rect_filled(r, 0.0, c.panel);
                     ui.painter().rect_filled(egui::Rect::from_min_size(r.min, vec2(r.width(), 2.0)), 0.0, ACCENT);
@@ -194,8 +194,12 @@ fn dock(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>, upper: bool) {
             shapes_list(ui, app);
             return;
         }
+        if now_on == SideTab::Laser {
+            laser_head(ui, app, run);
+        }
         egui::ScrollArea::vertical().id_salt(("dock_scroll", id, now_on.label())).auto_shrink([false, false]).show(ui, |ui| match now_on {
             SideTab::Layers => layers(ui, app),
+            SideTab::Boards => crate::boardui::panel(ui, app, run),
             SideTab::Move => move_panel(ui, app, run),
             SideTab::Console => console(ui, app),
             SideTab::Properties => properties(ui, app),
@@ -620,7 +624,7 @@ impl BoxEdit {
         let f = app.settings.units.factor();
         let bb = app.selection_box();
         // shown the way the laser counts (Settings → Laser → Origin)
-        let p = crate::gcode::Axes::of(&app.settings.device, false).to_laser(anchor_at(app, &bb));
+        let p = crate::gcode::Axes::of(&app.settings.device, false).to_laser(anchor_at(app, &bb) + app.to_bed());
         BoxEdit { x: p.x * f, y: p.y * f, w: bb.width() * f, h: bb.height() * f, rot: if app.sel.len() == 1 { app.doc.shapes[app.sel[0]].xform.rotation_deg() } else { 0.0 } }
     }
 }
@@ -661,7 +665,7 @@ pub fn apply_box(app: &mut App, old: &BoxEdit, new: &BoxEdit, busy: bool) {
         }
         if moved {
             let now_at = anchor_at(app, &app.selection_box());
-            let to = axes.to_bed(p2(new.x / f, new.y / f));
+            let to = axes.to_bed(p2(new.x / f, new.y / f)) - app.to_bed();
             crate::ops::transform_selection(&mut app.doc, &sel, Xform::translate(to.x - now_at.x, to.y - now_at.y));
         }
         app.touch();
@@ -1077,9 +1081,84 @@ fn properties(ui: &mut Ui, app: &mut App) {
     }
 }
 
+/// The top of the Laser panel: what the laser is doing, which artboard burns, and the three buttons that run it.
+/// It doesn't scroll, and nothing that appears during a job comes above it, so Stop is always in the same place.
+fn laser_head(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
+    let now = ui.input(|i| i.time);
+    status_line(ui, app);
+    crate::boardui::burn_choice(ui, app);
+    let w = ((ui.available_width() - 16.0) / 3.0).max(60.0);
+    ui.horizontal(|ui| {
+        for (a, name, fill, ink) in [(Action::LaserPause, if app.laser.state.starts_with("Hold") { "Resume" } else { "Pause" }, theme::PAUSE, Color32::from_rgb(43, 29, 0)), (Action::LaserStop, "Stop", theme::STOP, Color32::WHITE), (Action::LaserStart, "Start", theme::START, Color32::WHITE)] {
+            // always in color, so they're found at once; pressing one that can't work says why
+            let r = ui.add(egui::Button::new("").fill(fill).min_size(vec2(w, 42.0))).on_hover_text(app.tooltip(a));
+            let board = (a == Action::LaserStart && app.doc.boards.len() > 1).then(|| app.job_name());
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, match &board {
+                Some(b) => format!("{name}: {b}"),
+                None => name.to_string(),
+            }));
+            let c = r.rect.center();
+            let up = if board.is_some() { 7.0 } else { 0.0 };
+            ui.painter().text(c - vec2(0.0, up), Align2::CENTER_CENTER, name, egui::FontId::proportional(15.0), ink);
+            if let Some(b) = board {
+                // what Start burns
+                let g = crate::boardui::fitted(ui, &b, egui::FontId::proportional(11.5), ink, r.rect.width() - 10.0);
+                ui.painter().galley(pos2(c.x - g.size().x / 2.0, c.y + 3.0), g, ink);
+            }
+            if r.clicked() {
+                match app.why_not(a) {
+                    Some(why) => app.error(why, now),
+                    None => run.push(a),
+                }
+            }
+        }
+    });
+}
+
 fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
-    app.laser.poll();
+    use crate::gcode::{Controller, Family};
     let col = theme::colors(ui.visuals().dark_mode);
+    let kind = app.settings.device.controller;
+    let w = ((ui.available_width() - 16.0) / 3.0).max(60.0);
+    if let Some((a, b)) = app.work.sending {
+        let p = a as f32 / b.max(1) as f32;
+        ui.add(egui::ProgressBar::new(p).text(format!("Sending the job to the laser {:.0}%", p * 100.0)));
+    }
+    let (sent, total) = app.laser.progress;
+    let now = ui.input(|i| i.time);
+    if let Some((est, elapsed, remaining, frac)) = crate::app::job_timing(app, now) {
+        let done = total > 0 && sent >= total;
+        ui.add(egui::ProgressBar::new(frac as f32).text(format!("{:.0}%", frac * 100.0)));
+        egui::Grid::new("job_time").num_columns(2).spacing(vec2(10.0, 2.0)).show(ui, |ui| {
+            ui.label("Estimated");
+            ui.label(fmt_time(est));
+            ui.end_row();
+            ui.label("Elapsed time");
+            ui.label(fmt_time(elapsed));
+            ui.end_row();
+            ui.label("Remaining");
+            ui.label(if done { "finishing…".to_string() } else { format!("about {}", fmt_time(remaining)) });
+            ui.end_row();
+        });
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+    } else if let Some(t) = app.job_finished_after {
+        ui.label(RichText::new(format!("Last job finished in {}", fmt_time(t))).color(Color32::from_rgb(70, 200, 110)));
+    } else if total > 0 {
+        ui.add(egui::ProgressBar::new(sent as f32 / total as f32).text(format!("{sent} / {total} lines")));
+    }
+    #[cfg(usb_lasers)]
+    if let Some(r) = &app.usb_job {
+        let p = r.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
+        ui.add(egui::ProgressBar::new(p).text(if p < 1.0 { format!("Sending {:.0}%", p * 100.0) } else { "Working…".to_string() }));
+    }
+    // a Ruida counts from its home corner: ask for it first
+    if kind == Controller::Ruida && !app.settings.device.home_set {
+        let mut save = false;
+        home_corner(ui, app, &mut save);
+        if save {
+            app.save_settings(now);
+        }
+    }
     // job summary / preview
     if app.preview_on {
         if app.job.is_none() {
@@ -1122,68 +1201,30 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         }
         ui.separator();
     }
-    use crate::gcode::{Controller, Family};
-    let kind = app.settings.device.controller;
-    let live = app.live_control();
-    status_line(ui, app);
-    let (sent, total) = app.laser.progress;
-    let now = ui.input(|i| i.time);
-    if let Some((est, elapsed, remaining, frac)) = crate::app::job_timing(app, now) {
-        let done = total > 0 && sent >= total;
-        ui.add(egui::ProgressBar::new(frac as f32).text(format!("{:.0}%", frac * 100.0)));
-        egui::Grid::new("job_time").num_columns(2).spacing(vec2(10.0, 2.0)).show(ui, |ui| {
-            ui.label("Estimated");
-            ui.label(fmt_time(est));
-            ui.end_row();
-            ui.label("Elapsed time");
-            ui.label(fmt_time(elapsed));
-            ui.end_row();
-            ui.label("Remaining");
-            ui.label(if done { "finishing…".to_string() } else { format!("about {}", fmt_time(remaining)) });
-            ui.end_row();
+    let ruida = kind == Controller::Ruida;
+    let rows: &[&[Action]] = if ruida {
+        &[&[Action::LaserFrame, Action::LaserFrameShape, Action::LaserHome], &[Action::LaserSend, Action::LaserFiles, Action::ExportGcode], &[Action::LaserGoOrigin, Action::ToolPosition]]
+    } else if kind.family() == Family::GCode {
+        &[&[Action::LaserFrame, Action::LaserFrameShape, Action::LaserHome], &[Action::LaserGoOrigin, Action::ToolPosition, Action::ExportGcode]]
+    } else {
+        &[&[Action::LaserFrame, Action::LaserHome, Action::ExportGcode]]
+    };
+    for row in rows {
+        ui.horizontal(|ui| {
+            for a in *row {
+                let r = ui.add_enabled(app.enabled(*a), egui::Button::new(app.label(*a)).min_size(vec2(w, 26.0))).on_hover_text(app.tooltip(*a));
+                let r = match app.why_not(*a) {
+                    Some(why) => r.on_disabled_hover_text(why),
+                    None => r,
+                };
+                if r.clicked() {
+                    run.push(*a);
+                }
+            }
         });
-        if done && app.laser.state.starts_with("Idle") {
-            app.job_finished_after = Some(elapsed);
-            app.job_started = None;
-        }
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-    } else if let Some(t) = app.job_finished_after {
-        ui.label(RichText::new(format!("Last job finished in {}", fmt_time(t))).color(Color32::from_rgb(70, 200, 110)));
-    } else if total > 0 {
-        ui.add(egui::ProgressBar::new(sent as f32 / total as f32).text(format!("{sent} / {total} lines")));
     }
-    #[cfg(usb_lasers)]
-    if let Some(r) = &app.usb_job {
-        let p = r.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
-        ui.add(egui::ProgressBar::new(p).text(if p < 1.0 { format!("Sending {:.0}%", p * 100.0) } else { "Working…".to_string() }));
-    }
-    // the three that run the laser, large and in their own colors
-    let w = ((ui.available_width() - 16.0) / 3.0).max(60.0);
-    ui.horizontal(|ui| {
-        for (a, name, fill, ink) in [(Action::LaserPause, if app.laser.state.starts_with("Hold") { "Resume" } else { "Pause" }, theme::PAUSE, Color32::from_rgb(43, 29, 0)), (Action::LaserStop, "Stop", theme::STOP, Color32::WHITE), (Action::LaserStart, "Start", theme::START, Color32::WHITE)] {
-            let on = app.enabled(a);
-            let b = if on { egui::Button::new(RichText::new(name).strong().size(15.0).color(ink)).fill(fill) } else { egui::Button::new(RichText::new(name).size(15.0)) };
-            let r = ui.add_enabled(on, b.min_size(vec2(w, 38.0))).on_hover_text(app.tooltip(a));
-            let r = if !live && a != Action::LaserStart { r.on_disabled_hover_text("Doesn't work with Ruida lasers yet. Use the laser's own control panel") } else { r };
-            if r.clicked() {
-                run.push(a);
-            }
-        }
-    });
-    if kind == Controller::Ruida {
-        ui.label(RichText::new("LaserCraft can't pause or stop a Ruida laser yet. Stop it at its own control panel.").strong().color(if ui.visuals().dark_mode { Color32::from_rgb(255, 150, 140) } else { theme::STOP }));
-    }
-    ui.horizontal(|ui| {
-        for a in [Action::LaserFrame, Action::LaserHome, Action::ExportGcode] {
-            let r = ui.add_enabled(app.enabled(a), egui::Button::new(app.label(a)).min_size(vec2(w, 26.0))).on_hover_text(app.tooltip(a));
-            let r = if !live && a != Action::ExportGcode { r.on_disabled_hover_text("Doesn't work with Ruida lasers yet") } else { r };
-            if r.clicked() {
-                run.push(a);
-            }
-        }
-    });
     // (other lasers always burn at the design's position on the bed)
-    if kind.family() == Family::GCode {
+    if kind.family() == Family::GCode || ruida {
         job_start(ui, app);
     }
     ui.horizontal(|ui| {
@@ -1215,16 +1256,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         ui.label(format!("{} · {} × {} mm", app.settings.device.name, fmt_num(app.settings.device.width), fmt_num(app.settings.device.height)));
     });
     match kind {
-        Controller::Ruida => {
-            ui.horizontal(|ui| {
-                ui.label("Ruida IP address");
-                let r = ui.add(egui::TextEdit::singleline(&mut app.settings.device.ip).hint_text("192.168.1.100").desired_width(130.0));
-                if r.lost_focus() {
-                    app.save_settings(ui.input(|i| i.time));
-                }
-            });
-            ui.label(RichText::new("Start sends the job over the network (UDP 50200) and the laser runs it. Save RD File makes a file for a USB stick.").size(11.0).color(col.weak));
-        }
+        Controller::Ruida => ruida_connection(ui, app),
         Controller::EzCad2 => {
             let g = &app.settings.device.galvo;
             ui.label(format!("{} galvo, {} {} lens, over USB", g.source.label(), fmt_num(app.settings.units.round(g.lens)), app.settings.units.suffix()));
@@ -1250,16 +1282,12 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
 }
 
 /// A colored dot and what the laser says it's doing.
-fn status_line(ui: &mut Ui, app: &App) {
+fn status_line(ui: &mut Ui, app: &mut App) {
     let col = theme::colors(ui.visuals().dark_mode);
     let green = if ui.visuals().dark_mode { Color32::from_rgb(70, 200, 110) } else { Color32::from_rgb(20, 120, 60) };
-    let (text, on) = if app.net_job.is_some() {
-        ("Sending the job…".to_string(), true)
-    } else if has_console(app) {
+    let (text, on) = if app.can_move() {
         let l = &app.laser;
-        (if l.connected { format!("{}   X {:.2}  Y {:.2}", l.state, l.reported.0, l.reported.1) } else { l.state.clone() }, l.connected)
-    } else if app.settings.device.controller == crate::gcode::Controller::Ruida {
-        (if app.settings.device.ip.trim().is_empty() { "No network address yet".to_string() } else { format!("Sends to {}", app.settings.device.ip.trim()) }, false)
+        (if l.connected { format!("{}   X {:.2}  Y {:.2}", if l.state == "Hold" { "Paused" } else { &l.state }, l.reported.0, l.reported.1) } else { l.state.clone() }, l.connected)
     } else {
         ("Opened for each job".to_string(), false)
     };
@@ -1267,7 +1295,94 @@ fn status_line(ui: &mut Ui, app: &App) {
         let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
         ui.painter().circle_filled(r.center(), 4.5, if on { green } else { col.weak });
         ui.label(RichText::new(text).color(if on { green } else { col.weak }));
+        if app.can_move() {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let busy = app.laser.state.starts_with("Connecting");
+                if ui.add_enabled(!busy, egui::Button::new(RichText::new(if on { "Disconnect" } else { "Connect" }).strong())).on_hover_text("Connect to the laser, or disconnect").clicked() {
+                    let now = ui.input(|i| i.time);
+                    app.connect_laser(now);
+                    app.save_settings(now);
+                }
+            });
+        }
     });
+}
+
+/// A Ruida: USB or network, the corner it counts from, and Connect.
+fn ruida_connection(ui: &mut Ui, app: &mut App) {
+    let col = theme::colors(ui.visuals().dark_mode);
+    let now = ui.input(|i| i.time);
+    let mut save = false;
+    #[cfg(not(target_arch = "wasm32"))]
+    ui.horizontal(|ui| {
+        let busy = app.laser.connected || app.laser.state.starts_with("Connecting");
+        ui.add_enabled_ui(!busy, |ui| {
+            let d = &mut app.settings.device;
+            egui::ComboBox::from_id_salt("ruida_by").width(92.0).selected_text(if d.by_network { "Network" } else { "USB cable" }).show_ui(ui, |ui| {
+                save |= ui.selectable_value(&mut d.by_network, false, "USB cable").changed();
+                save |= ui.selectable_value(&mut d.by_network, true, "Network").changed();
+            });
+            if d.by_network {
+                save |= ui.add(egui::TextEdit::singleline(&mut d.ip).hint_text("192.168.1.100").desired_width(110.0)).on_hover_text("The laser's network address, shown on its own screen").lost_focus();
+            } else {
+                let shown = if d.port.is_empty() { "find it for me".to_string() } else { d.port.clone() };
+                egui::ComboBox::from_id_salt("ruida_port").width(118.0).selected_text(shown).show_ui(ui, |ui| {
+                    save |= ui.selectable_value(&mut d.port, String::new(), "find it for me").changed();
+                    for p in &app.ports {
+                        save |= ui.selectable_value(&mut d.port, p.clone(), p).changed();
+                    }
+                });
+            }
+        });
+        if !app.settings.device.by_network && !app.laser.connected && icon_button(ui, Icon::Refresh, 16.0).on_hover_text("Look for USB ports again").clicked() {
+            app.ports = Laser::ports();
+        }
+    });
+    #[cfg(target_arch = "wasm32")]
+    ui.label("A Ruida laser can't be connected from the browser. Use Save RD File, or the desktop program.");
+    if app.settings.device.home_set {
+        home_corner(ui, app, &mut save);
+    }
+    if let Some((w, h)) = app.work.bed.filter(|(w, h)| (w - app.settings.device.width).abs() > 1.0 || (h - app.settings.device.height).abs() > 1.0) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("The laser says its bed is {} × {} mm.", fmt_num(w.round()), fmt_num(h.round()))).color(Color32::from_rgb(200, 110, 20)));
+            if ui.button("Use that size").clicked() {
+                (app.settings.device.width, app.settings.device.height) = (w.round(), h.round());
+                app.job = None;
+                save = true;
+            }
+        });
+    }
+    ui.label(RichText::new("New: not yet tested on a real Ruida laser. Keep a hand near the laser's own stop button.").size(11.0).color(col.weak));
+    if save {
+        app.save_settings(now);
+    }
+}
+
+/// The corner a Ruida counts from.
+fn home_corner(ui: &mut Ui, app: &mut App, save: &mut bool) {
+    let col = theme::colors(ui.visuals().dark_mode);
+    ui.horizontal(|ui| {
+        let d = &mut app.settings.device;
+        let missing = !d.home_set;
+        ui.label(if missing { RichText::new("Home corner").strong().color(if ui.visuals().dark_mode { Color32::from_rgb(255, 140, 130) } else { theme::STOP }) } else { RichText::new("Home corner") });
+        let corners = [([0, 2], "Back left"), ([2, 2], "Back right"), ([0, 0], "Front left"), ([2, 0], "Front right")];
+        let shown = if missing { "choose…" } else { corners.iter().find(|(o, _)| *o == d.origin).map(|(_, n)| *n).unwrap_or("choose…") };
+        egui::ComboBox::from_id_salt("ruida_corner").width(110.0).selected_text(shown).show_ui(ui, |ui| {
+            for (o, name) in corners {
+                if ui.selectable_label(!missing && d.origin == o, name).clicked() {
+                    (d.origin, d.home_set) = (o, true);
+                    app.job = None;
+                    *save = true;
+                }
+            }
+        })
+        .response
+        .on_hover_text("The corner the head goes to when you turn the laser on, seen from where you stand in front of it. Jobs are placed from this corner.");
+    });
+    if !app.settings.device.home_set {
+        ui.label(RichText::new("Choose the corner the head goes to when you turn the laser on. Jobs are placed from there.").size(11.5).color(col.weak));
+    }
 }
 
 /// The serial port, speed and Connect button of a G-code laser.
@@ -1330,12 +1445,10 @@ fn connection(ui: &mut Ui, app: &mut App) {
 
 /// Move the head by hand, and set where jobs start from.
 fn move_panel(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
-    app.laser.poll();
     let col = theme::colors(ui.visuals().dark_mode);
     status_line(ui, app);
-    if !has_console(app) {
-        let ruida = app.settings.device.controller == crate::gcode::Controller::Ruida;
-        ui.label(if ruida { "LaserCraft can't move a Ruida laser's head yet. Use the arrow keys on the laser's own control panel." } else { "Moving the head from here works with G-code lasers." });
+    if !app.can_move() {
+        ui.label("Moving the head from here doesn't work with this kind of laser.");
         return;
     }
     if !app.laser.connected {
@@ -1353,7 +1466,7 @@ fn move_panel(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         if jog_button(ui, Icon::ArrowLeft).clicked() {
             jog = Some((-step, 0.0));
         }
-        if jog_button(ui, Icon::Home).on_hover_text("Home ($H)").clicked() {
+        if jog_button(ui, Icon::Home).on_hover_text(app.tooltip(Action::LaserHome)).clicked() {
             run.push(Action::LaserHome);
         }
         if jog_button(ui, Icon::ArrowRight).clicked() {
@@ -1376,7 +1489,17 @@ fn move_panel(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     });
     if let Some((dx, dy)) = jog {
         let now = ui.input(|i| i.time);
-        app.send_gcode(vec![format!("$J=G91 G21 X{dx:.3} Y{dy:.3} F3000")], now);
+        app.jog(dx, dy, now);
+    }
+    ui.horizontal(|ui| {
+        for a in [Action::ToolPosition, Action::LaserGoOrigin] {
+            if ui.add_enabled(app.laser.connected, egui::Button::new(app.label(a))).on_hover_text(app.tooltip(a)).clicked() {
+                run.push(a);
+            }
+        }
+    });
+    if !has_console(app) {
+        return;
     }
     ui.horizontal(|ui| {
         if ui.button("Set origin here").on_hover_text("G92 X0 Y0: jobs start from where the head is now. LaserCraft still keeps them on the bed if the laser was homed first.").clicked() {
@@ -1395,7 +1518,6 @@ fn move_panel(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
 
 /// What the laser says, and a line to type commands to it.
 fn console(ui: &mut Ui, app: &mut App) {
-    app.laser.poll();
     egui::ScrollArea::vertical().id_salt("console").max_height((ui.available_height() - 34.0).max(80.0)).stick_to_bottom(true).show(ui, |ui| {
         for l in &app.laser.console {
             ui.label(RichText::new(l).monospace().size(11.0));
@@ -1416,7 +1538,7 @@ fn console(ui: &mut Ui, app: &mut App) {
 /// Start from: where Frame, Start and Save G-code put the job on the laser.
 fn job_start(ui: &mut Ui, app: &mut App) {
     use crate::gcode::{Family, StartFrom};
-    let gcode_laser = app.settings.device.controller.family() == Family::GCode;
+    let gcode_laser = app.settings.device.controller.family() == Family::GCode || app.is_ruida();
     let mut js = app.settings.job_start;
     ui.horizontal(|ui| {
         ui.label("Start from");
@@ -1720,9 +1842,19 @@ mod tests {
             assert!(app.enabled(a), "{a:?} with a connected G-code laser");
         }
         app.settings.device.controller = Controller::Ruida;
-        for a in [Action::LaserStop, Action::LaserPause, Action::LaserHome, Action::LaserFrame, Action::LaserConnect] {
-            assert!(!app.enabled(a), "{a:?} does nothing on a Ruida, so it can't be pressed");
+        for a in [Action::LaserStop, Action::LaserPause, Action::LaserHome, Action::LaserFrame, Action::LaserFrameShape, Action::LaserConnect, Action::LaserSend, Action::LaserFiles, Action::LaserGoOrigin, Action::ToolPosition] {
+            assert!(app.enabled(a), "{a:?} works with a connected Ruida");
         }
+        // nothing connected: the buttons stay in color, and say why they can't do anything
+        app.laser.connected = false;
+        assert!(app.why_not(Action::LaserStop).unwrap().contains("No laser is connected"));
+        assert!(app.why_not(Action::LaserStart).is_none(), "shows the preview");
+        app.doc.shapes.clear();
+        assert!(app.why_not(Action::LaserStart).unwrap().contains("nothing to burn"));
+        app.settings.device.controller = Controller::Trocen;
+        assert!(!app.enabled(Action::LaserStop));
+        app.settings.device.controller = Controller::Ruida;
+        app.doc.shapes.push(Shape::new(ShapeKind::Rect { w: 10.0, h: 10.0, cr: 0.0 }, Xform::translate(50.0, 40.0), 0));
         assert!(app.enabled(Action::LaserStart) && app.enabled(Action::ExportGcode));
         assert_eq!(app.label(Action::ExportGcode), "Save RD File");
         assert!(!has_console(&app));

@@ -17,6 +17,7 @@ pub enum Icon {
     Pen, Arc, Star, Trim, Tabs, MaskIn, MaskOut, TestGrid, Materials, TextPath, TextCircle, Warp, Bolden, Stencil, Generators, Fillet, Barcode, NodeSmooth, NodeCorner, NodeLine, NodeCurve, NodeInsert, NodeBreak,
     CircArray, Wand, Lasso, SelOutline, NewTab, DuplicateTab, CloseTab, Dimension,
     Relate, Construction, MirrorLine, PathPattern, AlignPath, Join, Help, Tour, VarText, Camera, Rotary, Nest, PlayPreview,
+    FrameShape, GoOrigin, SendFile, FileList, Position, StartPoint, NewBoard, DuplicateBoard, AddBoards, TidyBoards,
 }
 
 pub struct Pal {
@@ -439,6 +440,62 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, pal: &Pal) {
         Icon::Frame => {
             painter.add(Shape::dashed_line(&[p(0.12, 0.12), p(0.88, 0.12), p(0.88, 0.88), p(0.12, 0.88), p(0.12, 0.12)], ac, s * 0.08, s * 0.05));
             dot(0.12, 0.12, 0.06, pal.fg);
+        }
+        Icon::FrameShape => {
+            painter.add(Shape::dashed_line(&[p(0.34, 0.12), p(0.7, 0.14), p(0.9, 0.5), p(0.66, 0.88), p(0.26, 0.84), p(0.1, 0.46), p(0.34, 0.12)], ac, s * 0.08, s * 0.05));
+            dot(0.34, 0.12, 0.06, pal.fg);
+        }
+        Icon::GoOrigin => {
+            line(&[(0.14, 0.1), (0.14, 0.86), (0.9, 0.86)], st);
+            line(&[(0.8, 0.2), (0.32, 0.68)], ac);
+            arrow_head((0.3, 0.7), (-1.0, 1.0), ac);
+        }
+        Icon::SendFile => {
+            line(&[(0.12, 0.62), (0.12, 0.88), (0.88, 0.88), (0.88, 0.62)], st);
+            line(&[(0.5, 0.1), (0.5, 0.64)], ac);
+            arrow_head((0.5, 0.68), (0.0, 1.0), ac);
+        }
+        Icon::FileList => {
+            rs(rect_at(0.16, 0.08, 0.84, 0.92), st);
+            for y in [0.3, 0.5, 0.7] {
+                dot(0.3, y, 0.045, pal.accent);
+                line(&[(0.42, y), (0.72, y)], thin);
+            }
+        }
+        Icon::Position => {
+            circ(0.5, 0.5, 0.24, st);
+            line(&[(0.5, 0.06), (0.5, 0.34)], st);
+            line(&[(0.5, 0.66), (0.5, 0.94)], st);
+            line(&[(0.06, 0.5), (0.34, 0.5)], st);
+            line(&[(0.66, 0.5), (0.94, 0.5)], st);
+            dot(0.5, 0.5, 0.08, pal.accent);
+        }
+        Icon::StartPoint => {
+            rs(rect_at(0.24, 0.24, 0.9, 0.9), st);
+            dot(0.24, 0.24, 0.12, pal.accent);
+            line(&[(0.44, 0.1), (0.72, 0.1)], ac);
+            arrow_head((0.76, 0.1), (1.0, 0.0), ac);
+        }
+        Icon::NewBoard => {
+            rs(rect_at(0.08, 0.2, 0.68, 0.84), st);
+            line(&[(0.8, 0.08), (0.8, 0.4)], ac);
+            line(&[(0.64, 0.24), (0.96, 0.24)], ac);
+        }
+        Icon::DuplicateBoard => {
+            rs(rect_at(0.08, 0.1, 0.64, 0.6), st);
+            rf(rect_at(0.34, 0.38, 0.92, 0.9), pal.soft);
+            rs(rect_at(0.34, 0.38, 0.92, 0.9), ac);
+        }
+        Icon::AddBoards => {
+            rs(rect_at(0.08, 0.1, 0.44, 0.42), st);
+            rs(rect_at(0.56, 0.1, 0.92, 0.42), st);
+            line(&[(0.5, 0.52), (0.5, 0.88)], ac);
+            line(&[(0.32, 0.7), (0.68, 0.7)], ac);
+        }
+        Icon::TidyBoards => {
+            for (x, y, a) in [(0.08, 0.12, false), (0.56, 0.12, true), (0.08, 0.56, true), (0.56, 0.56, false)] {
+                rs(rect_at(x, y, x + 0.36, y + 0.32), if a { ac } else { st });
+            }
         }
         Icon::Start => {
             // the only "fire" control: a solid triangle in the warning color, with a spark

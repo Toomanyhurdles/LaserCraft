@@ -121,10 +121,10 @@ fn crossings(w: P2, near: f64, scene: &Scene) -> Vec<P2> {
 
 /// Infer the best point for cursor `w`. `px` is one screen pixel in world units; `anchor` is the previous point
 /// of the shape being drawn; `acquired` are points the user rested on; `ref_seg` a line the user rested on;
-/// `grid` the grid snap spacing when grid snapping is on.
-pub fn infer(w: P2, px: f64, scene: &Scene, anchor: Option<P2>, acquired: &[P2], ref_seg: Option<(P2, P2)>, grid: Option<f64>) -> Inference {
+/// `grid` the grid snap spacing and where the grid starts, when grid snapping is on.
+pub fn infer(w: P2, px: f64, scene: &Scene, anchor: Option<P2>, acquired: &[P2], ref_seg: Option<(P2, P2)>, grid: Option<(f64, P2)>) -> Inference {
     let tol = OBJ_SNAP_PX * px;
-    let grid_pt = grid.filter(|g| *g > 0.0).map(|g| p2((w.x / g).round() * g, (w.y / g).round() * g)).filter(|q| q.dist(w) < GRID_REACH_PX * px);
+    let grid_pt = grid.filter(|(g, _)| *g > 0.0).map(|(g, o)| p2(((w.x - o.x) / g).round() * g + o.x, ((w.y - o.y) / g).round() * g + o.y)).filter(|q| q.dist(w) < GRID_REACH_PX * px);
 
     // 1. object snaps: nearest wins, "on path" carries a 2 px handicap (score = distance + penalty)
     let mut best: Option<(f64, P2, PointKind)> = None;
@@ -305,9 +305,9 @@ mod tests {
     #[test]
     fn grid_reach_and_penalty() {
         // nothing near: grid within 12 px
-        let i = infer(p2(1.3, 2.2), 0.01, &Scene::default(), None, &[], None, Some(1.0));
+        let i = infer(p2(1.3, 2.2), 0.01, &Scene::default(), None, &[], None, Some((1.0, P2::default())));
         assert!(i.p.dist(p2(1.0, 2.0)) > 1e-9, "1.3,2.2 is more than 12 px from a grid point");
-        let i = infer(p2(1.02, 2.03), 0.01, &Scene::default(), None, &[], None, Some(1.0));
+        let i = infer(p2(1.02, 2.03), 0.01, &Scene::default(), None, &[], None, Some((1.0, P2::default())));
         assert_eq!(i.p, p2(1.0, 2.0));
     }
     #[test]

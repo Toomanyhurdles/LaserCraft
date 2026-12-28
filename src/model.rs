@@ -628,6 +628,8 @@ pub struct Shape {
     /// Tabs placed by hand (the Tabs tool), as points on the outline in the shape's own coordinates. They
     /// replace the layer's automatic tabs on the outlines they sit on.
     pub tabs: Vec<P2>,
+    /// Where the laser starts closed outlines (Set Start Point), in the shape's own coordinates.
+    pub starts: Vec<P2>,
     /// This shape's own settings in place of some of its layer's (test patterns).
     pub cut: CutOverride,
 }
@@ -640,7 +642,7 @@ pub fn new_id() -> u64 {
 
 impl Shape {
     pub fn new(kind: ShapeKind, xform: Xform, layer: usize) -> Shape {
-        Shape { id: new_id(), kind, xform, layer, locked: false, name: String::new(), extra_attrs: Vec::new(), tabs: Vec::new(), cut: CutOverride::default() }
+        Shape { id: new_id(), kind, xform, layer, locked: false, name: String::new(), extra_attrs: Vec::new(), tabs: Vec::new(), starts: Vec::new(), cut: CutOverride::default() }
     }
 
     pub fn type_name(&self) -> &'static str {
@@ -889,9 +891,15 @@ pub struct Document {
     pub title: Option<String>,
     /// Rows, serial number and settings for variable text (saved as the root attribute `BcVarText`).
     pub vartext: crate::vartext::VarText,
-    /// Read from a LightBurn project (.lbrn2 / .lbrn): it keeps saving as .lbrn2 unless Save As chooses .burn.
+    /// Read from a LightBurn project (.lbrn2 / .lbrn): it keeps saving as .lbrn2 unless Save As chooses .lcab.
     /// Not saved in files.
     pub from_lbrn: bool,
+    /// The artboards (see boards.rs). Empty only before a project is on screen: the app then adds one.
+    pub boards: Vec<crate::boards::Artboard>,
+    /// The selected artboard, which is the one that burns.
+    pub board: usize,
+    /// The shared layer settings, while the selected artboard's own ones are in `cuts`.
+    pub shared: Vec<CutSetting>,
 }
 
 impl Default for Document {
@@ -912,6 +920,9 @@ impl Default for Document {
             title: None,
             vartext: Default::default(),
             from_lbrn: false,
+            boards: Vec::new(),
+            board: 0,
+            shared: Vec::new(),
         }
     }
 }

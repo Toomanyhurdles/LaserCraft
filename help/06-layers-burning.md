@@ -72,6 +72,10 @@ The **Materials** library keeps the settings that worked, for each material, thi
 
 **Tabs** (the tool on the left) puts tabs exactly where you want them: click on a cut outline to add one, click a tab (the small orange marks) to remove it. Tabs placed by hand replace the layer's automatic ones on that outline, and they're used even when the layer's Tabs box is off. The layer's **Tab width** sets their length. Preview shows the gaps.
 
+## Start point
+
+**Set Start Point** (Tools menu) chooses where the laser begins a closed outline. Click a corner, or anywhere on the line; a green dot marks it. Click the dot to remove it. Without one, LaserCraft chooses.
+
 ## Preview
 
 **Preview** draws the job as the laser will run it, with cut distance, travel and estimated time. **Play Preview** (a play button on a screen) animates it. Shapes outside the bed are outlined in red and left out of the job.
@@ -88,11 +92,12 @@ Layers burn in the order of the Cuts / Layers list, top first: use the arrows be
 
 - **In the browser** (Chrome or Edge): press **Choose port…** in the Laser panel, pick the laser's USB serial adapter, then **Connect**. Only GRBL-type lasers work this way. **This is experimental:** stay with the laser and keep its emergency stop or power switch within reach. If the tab is closed, the browser crashes or the computer sleeps during a job, the laser stops getting commands and may stop with the beam on. For long jobs, use the desktop app.
 - **G-code lasers**: choose the port and speed in the Laser panel and press **Connect**. **Frame** traces the job outline, **Start** burns, **Pause** and **Stop** control it. The Laser panel shows elapsed and remaining time.
-- **Start from** (Laser panel, G-code lasers) sets where the job goes:
+- **Start from** (Laser panel, G-code and Ruida lasers) sets where the job goes:
   - **Absolute coordinates**: where it sits on the bed in LaserCraft (the default).
   - **User origin**: the job's anchor point goes to a point you save. Type it, or press **Here** to use the head's position (connect and home first).
   - **Current position**: the job's anchor point goes where the head is now. Frame brings the head back to that point afterwards, so Start still begins there.
   - **Job anchor** (the nine dots) picks which point of the job that is: a corner, an edge's middle or the center.
   - LaserCraft still checks that the job stays on the bed. A laser that hasn't been homed doesn't know where its head is on the bed, so with Current position LaserCraft can only check that the job is no bigger than the bed: Frame it first.
 - **Save G-code** writes the job as a file named Project_-_Device_-_Time.gcode. With Current position, the file starts from wherever the head is when it runs.
-- **Ruida** controllers: enter the controller's IP address; **Start** sends the job over the network and the laser runs it. **Save RD File** writes a file for a USB stick. LaserCraft can't pause, stop, frame or home a Ruida laser yet, so those buttons are gray: use the laser's own control panel, and stay beside it.
+- **Ruida** controllers: see **Devices and settings → Ruida lasers**. **Start** sends the selected artboard to the laser and runs it. **Frame**, **Frame Shape**, **Home**, **Pause** and **Stop** work over the USB cable or the network. **Send to Laser** stores the job in the laser without starting it, **File List** shows what is stored, and **Save RD File** writes a file for a USB stick.
+- **Frame** goes round the job's box, **Frame Shape** round the shapes themselves like a rubber band. **Position Laser** moves the head to where you click, and **Go to Origin** to the point jobs count from. The laser is off for all of these.

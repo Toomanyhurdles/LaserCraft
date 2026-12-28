@@ -225,6 +225,11 @@ pub struct Device {
     pub controller: Controller,
     /// Network address of a Ruida (or other network) controller.
     pub ip: String,
+    /// A Ruida is reached over the network (`ip`) instead of its USB cable (`port`).
+    pub by_network: bool,
+    /// The corner the head goes to when it homes (`origin`) was chosen by the user. A Ruida counts from it, so
+    /// jobs would come out in the wrong place without it.
+    pub home_set: bool,
     pub opt: CutOptimize,
     pub name: String,
     pub width: f64,
@@ -248,7 +253,7 @@ pub struct Device {
 
 impl Default for Device {
     fn default() -> Self {
-        Device { controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
+        Device { controller: Controller::Grbl, ip: String::new(), by_network: false, home_set: false, opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
     }
 }
 
@@ -306,6 +311,8 @@ pub struct Move {
     /// The source's frequency (Hz) and MOPA pulse width for this move, when its settings give them.
     pub frequency: f64,
     pub pulse_width: Option<u16>,
+    /// One line of a fill or picture (not an outline).
+    pub scan: bool,
 }
 
 #[derive(Default, Clone)]
@@ -452,8 +459,12 @@ struct Emitter<'a> {
     pulse_width: Option<u16>,
     /// Tabs placed by hand, in job coordinates, with the layers of the shape they were placed on.
     tab_points: Vec<(P2, Vec<usize>)>,
+    /// Start points set by hand, the same way.
+    start_points: Vec<(P2, Vec<usize>)>,
     out: String,
     pos: P2,
+    /// Drawing a scan line (see `Move::scan`).
+    scan: bool,
     moves: Vec<Move>,
     cut_len: f64,
     travel_len: f64,
@@ -474,7 +485,7 @@ impl<'a> Emitter<'a> {
         self.travel_len += d;
         self.secs += d / self.dev.rapid_speed.max(1.0);
         self.travel_secs += d / self.dev.rapid_speed.max(1.0);
-        self.moves.push(Move { from: self.pos, to, power: 0.0, layer: 0, speed: self.dev.rapid_speed, frequency: 0.0, pulse_width: None });
+        self.moves.push(Move { from: self.pos, to, power: 0.0, layer: 0, speed: self.dev.rapid_speed, frequency: 0.0, pulse_width: None, scan: false });
         self.pos = to;
     }
     /// A laser-off move at burning speed (overscan, and gaps within a scan line), so the head doesn't stop
@@ -496,7 +507,7 @@ impl<'a> Emitter<'a> {
         self.travel_len += d;
         self.secs += d / speed.max(0.1);
         self.travel_secs += d / speed.max(0.1);
-        self.moves.push(Move { from: self.pos, to, power: 0.0, layer: 0, speed, frequency: 0.0, pulse_width: None });
+        self.moves.push(Move { from: self.pos, to, power: 0.0, layer: 0, speed, frequency: 0.0, pulse_width: None, scan: false });
         self.pos = to;
     }
     fn cut(&mut self, to: P2, power_pct: f64, speed: f64, layer: usize) {
@@ -522,7 +533,7 @@ impl<'a> Emitter<'a> {
         self.cut_len += d;
         self.secs += d / speed.max(0.1);
         self.cut_secs += d / speed.max(0.1);
-        self.moves.push(Move { from: self.pos, to, power: (power_pct / 100.0) as f32, layer, speed, frequency: self.frequency, pulse_width: self.pulse_width });
+        self.moves.push(Move { from: self.pos, to, power: (power_pct / 100.0) as f32, layer, speed, frequency: self.frequency, pulse_width: self.pulse_width, scan: self.scan });
         self.pos = to;
     }
 }
@@ -559,7 +570,7 @@ pub fn build_job(doc: &Document, dev: &Device, only: Option<&[usize]>) -> Job {
 
 /// Build the job, placed on the laser as `place` says (Start from).
 pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, place: &Placement) -> Job {
-    let mut em = Emitter { dev, bed: place.bed, frequency: 0.0, pulse_width: None, tab_points: Vec::new(), out: String::new(), pos: place.start, moves: Vec::new(), cut_len: 0.0, travel_len: 0.0, secs: 0.0, cut_secs: 0.0, travel_secs: 0.0, last_f: -1.0, last_s: -1.0 };
+    let mut em = Emitter { dev, bed: place.bed, frequency: 0.0, pulse_width: None, tab_points: Vec::new(), start_points: Vec::new(), out: String::new(), pos: place.start, scan: false, moves: Vec::new(), cut_len: 0.0, travel_len: 0.0, secs: 0.0, cut_secs: 0.0, travel_secs: 0.0, last_f: -1.0, last_s: -1.0 };
     em.out.push_str(&format!("; LaserCraft {} - GRBL G-code\n; Device: {} ({} x {} mm)\n", env!("CARGO_PKG_VERSION"), dev.name, dev.width, dev.height));
     // Header: "G00 G17 G40 " (rapid, XY plane, no cutter compensation) + G21 (G20 in inches) + G54,
     // then G90 for absolute coordinates
@@ -600,11 +611,12 @@ pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, pl
         for (_, x) in mine.iter_mut() {
             *x = x.then(moved);
         }
-        if !s.tabs.is_empty() {
+        if !s.tabs.is_empty() || !s.starts.is_empty() {
             let mut layers: Vec<usize> = mine.iter().map(|(l, _)| l.layer).collect();
             layers.sort_unstable();
             layers.dedup();
             em.tab_points.extend(s.tabs.iter().map(|p| (moved.apply(s.xform.apply(*p)), layers.clone())));
+            em.start_points.extend(s.starts.iter().map(|p| (moved.apply(s.xform.apply(*p)), layers.clone())));
         }
     }
     let mut leaves: Vec<(Shape, Xform)> = Vec::new();
@@ -722,12 +734,37 @@ struct Item {
     whole_loop: bool,
 }
 
+/// A closed line, begun at its point nearest `p`.
+fn begin_at(l: &[P2], p: P2) -> Vec<P2> {
+    let ring = &l[..l.len() - 1];
+    let n = ring.len();
+    let nearest = |a: P2, b: P2| {
+        let ab = b - a;
+        let t = if ab.dot(ab) > 0.0 { ((p - a).dot(ab) / ab.dot(ab)).clamp(0.0, 1.0) } else { 0.0 };
+        a + ab * t
+    };
+    let Some((k, q)) = (0..n).map(|i| (i, nearest(ring[i], ring[(i + 1) % n]))).min_by(|a, b| a.1.dist(p).total_cmp(&b.1.dist(p))) else { return l.to_vec() };
+    let mut out = vec![q];
+    out.extend((1..=n).map(|i| ring[(k + i) % n]).filter(|v| v.dist(q) > 1e-6));
+    out.push(q);
+    out
+}
+
 /// Split the closed lines that get tabs: tabs placed by hand on the outlines they sit on, otherwise the
 /// layer's automatic tabs.
-fn tab_items(lines: Vec<Vec<P2>>, cs: &CutSetting, manual: &[P2]) -> Vec<Item> {
+fn tab_items(mut lines: Vec<Vec<P2>>, cs: &CutSetting, manual: &[P2], starts: &[P2]) -> Vec<Item> {
     use crate::toolpath as tp;
     let n = lines.len();
     let closed: Vec<bool> = lines.iter().map(|l| is_closed(l) && l.len() > 3).collect();
+    // outlines with a start point set by hand begin there, whatever the optimization says
+    let mut fixed = vec![false; n];
+    for p in starts {
+        let near = (0..n).filter(|i| closed[*i]).map(|i| (i, tp::project(&lines[i], *p).1)).min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((i, _)) = near.filter(|(_, d)| *d <= 1.0 + cs.kerf.abs()) {
+            lines[i] = begin_at(&lines[i], *p);
+            fixed[i] = true;
+        }
+    }
     // a tab placed by hand goes on the nearest closed outline within reach (kerf moves outlines a little)
     let reach = 1.0 + cs.kerf.abs();
     let mut by_hand: Vec<Vec<f64>> = vec![Vec::new(); n];
@@ -774,7 +811,7 @@ fn tab_items(lines: Vec<Vec<P2>>, cs: &CutSetting, manual: &[P2]) -> Vec<Item> {
                 Vec::new()
             };
             if at.is_empty() {
-                Item { pieces: vec![l], whole_loop: true }
+                Item { pieces: vec![l], whole_loop: !fixed[i] }
             } else {
                 Item { pieces: tp::split_at_tabs(&l, &at, t.width), whole_loop: false }
             }
@@ -788,7 +825,8 @@ fn emit_lines(em: &mut Emitter, on: &[&(Shape, Xform)], cs: &CutSetting) {
     // a shape waits until everything inside it has been cut ("Cut Inner Shapes First")
     let inside = if o.inner_first { containment(&lines) } else { vec![Vec::new(); lines.len()] };
     let mine: Vec<P2> = em.tab_points.iter().filter(|(_, ls)| ls.contains(&cs.index)).map(|(p, _)| *p).collect();
-    let items = tab_items(lines, cs, &mine);
+    let starts: Vec<P2> = em.start_points.iter().filter(|(_, ls)| ls.contains(&cs.index)).map(|(p, _)| *p).collect();
+    let items = tab_items(lines, cs, &mine, &starts);
     let mut done = vec![false; items.len()];
     let mut slots: Vec<Option<Item>> = items.into_iter().map(Some).collect();
     for _ in 0..slots.len() {
@@ -882,6 +920,12 @@ fn overscan(dev: &Device, cs: &CutSetting) -> f64 {
 /// overscan the head runs on at burning speed (laser off) before the first burn, across short gaps, and after
 /// the last, staying on the bed.
 fn emit_row(em: &mut Emitter, segs: &[(P2, P2, f64)], cs: &CutSetting, over: f64) {
+    em.scan = true;
+    scan_line(em, segs, cs, over);
+    em.scan = false;
+}
+
+fn scan_line(em: &mut Emitter, segs: &[(P2, P2, f64)], cs: &CutSetting, over: f64) {
     let Some(first) = segs.first() else { return };
     let dir = (segs[segs.len() - 1].1 - first.0).normalized();
     if over <= 1e-6 || dir.len() < 0.5 {
@@ -950,28 +994,12 @@ pub fn fill_segments(rings: &[Vec<P2>], interval: f64, angle_deg: f64) -> Vec<Ve
     rows
 }
 
-/// G-code that traces the outline of what a job burns (the bounds of its moves with the laser on), laser
-/// off. None if nothing would burn.
-pub fn frame_gcode(job: &Job, rapid_speed: f64) -> Option<Vec<String>> {
-    let mut b = BBox::EMPTY;
-    for m in job.moves.iter().filter(|m| m.power > 0.0) {
-        b.add(m.from);
-        b.add(m.to);
-    }
-    if b.is_empty() {
-        return None;
-    }
+/// Frame: G-code that moves the head through these points at travel speed with the laser off.
+pub fn frame_lines(pts: &[P2], rapid_speed: f64) -> Vec<String> {
     let f = rapid_speed * 60.0;
-    let pts = [b.min, p2(b.max.x, b.min.y), b.max, p2(b.min.x, b.max.y), b.min];
     let mut lines = vec!["G90".to_string(), "G21".to_string()];
-    for p in pts {
-        lines.push(format!("G1 X{:.3} Y{:.3} F{:.0} S0", p.x, p.y, f));
-    }
-    // a Current position job starts where the head was: go back there
-    if let Some(p) = job.return_to {
-        lines.push(format!("G1 X{:.3} Y{:.3} F{:.0} S0", p.x, p.y, f));
-    }
-    Some(lines)
+    lines.extend(pts.iter().map(|p| format!("G1 X{:.3} Y{:.3} F{f:.0} S0", p.x, p.y)));
+    lines
 }
 
 /// Safety check before any G-code is sent to a laser: would a move go outside the work area
@@ -1376,6 +1404,10 @@ mod tests {
         assert!(job.gcode.contains("S200"));
         assert!(job.gcode.contains("F6000"));
     }
+    fn frame_gcode(job: &Job, rapid_speed: f64) -> Option<Vec<String>> {
+        let pts = crate::lasers::box_of(job);
+        (!pts.is_empty()).then(|| frame_lines(&pts, rapid_speed))
+    }
     #[test]
     fn frame_stays_on_the_bed_when_a_shape_is_off_it() {
         let dev = Device::default();
@@ -1534,7 +1566,6 @@ mod laser_on_tests {
         assert_eq!(to_laser_lines(&lines(&["G1 X10 Y20"]), &r), lines(&["G1 X290 Y20"]));
     }
 
-    use super::*;
     #[test]
     fn m4_unless_the_layer_forces_constant_power() {
         let dev = Device::default();
@@ -1655,7 +1686,7 @@ mod laser_on_tests {
         let b = burn_box(&job);
         assert!(b.center().dist(p2(100.0, 80.0)) < 1e-9, "{b:?}");
         assert!(job.gcode.trim_end().ends_with("G0 X100 Y80\nM2"), "ends back at the start point");
-        let frame = frame_gcode(&job, 100.0).unwrap();
+        let frame = frame_lines(&crate::lasers::box_of(&job), 100.0);
         assert!(frame.last().unwrap().starts_with("G1 X100.000 Y80.000"), "Frame goes back to where the head started");
         // the bottom-left corner on a user origin
         let place = Placement { target: Some(p2(10.0, 10.0)), anchor: [0, 0], ..Placement::absolute(&dev) };

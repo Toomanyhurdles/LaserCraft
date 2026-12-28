@@ -24,6 +24,8 @@ pub fn all(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
     crate::help::window(ctx, app);
     vartext(ctx, app);
     rotary(ctx, app);
+    update_window(ctx, app);
+    crate::boardui::files_window(ctx, app);
     nest(ctx, app);
     recover(ctx, app);
     export(ctx, app);
@@ -419,7 +421,7 @@ fn settings(ctx: &Context, app: &mut App) {
             let note = match d.controller.family() {
                 crate::gcode::Family::GCode => "Send over USB/serial, or save G-code.",
                 crate::gcode::Family::Lihuiyu => "Send over USB, or save .egv files.",
-                crate::gcode::Family::Dsp => "Ruida: save .rd files or send over the network.",
+                crate::gcode::Family::Dsp => "Ruida: USB cable, network, or .rd files. New: not yet tested on a real laser.",
                 crate::gcode::Family::Galvo => "Send over USB. Not yet tested on a real machine: start at low power.",
             };
             ui.label(RichText::new(note).size(11.0).weak());
@@ -427,8 +429,20 @@ fn settings(ctx: &Context, app: &mut App) {
             ui.label("Origin").on_hover_text("Where the laser's (0, 0) is");
             ui.vertical(|ui| {
                 ui.set_max_width(300.0);
+                let before = d.origin;
                 save |= origin_picker(ui, &mut d.origin);
-                let what = if d.controller.family() == crate::gcode::Family::GCode {
+                let ruida = d.controller == crate::gcode::Controller::Ruida;
+                if ruida && d.origin != before {
+                    // a Ruida counts from the corner it homes to: the middle can't be it
+                    if d.origin.contains(&1) {
+                        d.origin = before;
+                    } else {
+                        d.home_set = true;
+                    }
+                }
+                let what = if ruida {
+                    "The corner the head goes to when you turn the laser on, seen from the front. Jobs are placed from this corner, so it must be right."
+                } else if d.controller.family() == crate::gcode::Family::GCode {
                     "Match your laser: where it says X 0 Y 0 (usually where it homes). G-code is sent and saved counting from there. Your design stays where it is on the bed."
                 } else {
                     "Only changes how the rulers, the cursor and Properties count. This laser keeps its own home and coordinates, so jobs burn in the same place."
@@ -1138,6 +1152,7 @@ fn circular(ctx: &Context, app: &mut App) {
     let mut go = false;
     let editing = app.array_edit.is_some();
     egui::Window::new(if editing { "Edit Circular Array" } else { "Circular Array" }).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(300.0).show(ctx, |ui| {
+        let middle = app.board_rect().center();
         let (count, span, rotate, center) = &mut app.circular;
         egui::Grid::new("circ").num_columns(2).spacing(vec2(10.0, 8.0)).show(ui, |ui| {
             ui.label("Copies (total)");
@@ -1157,8 +1172,8 @@ fn circular(ctx: &Context, app: &mut App) {
             ui.end_row();
         });
         ui.horizontal(|ui| {
-            if ui.button("Center of bed").clicked() {
-                *center = p2(app.settings.device.width / 2.0, app.settings.device.height / 2.0);
+            if ui.button("Center of artboard").clicked() {
+                *center = middle;
             }
             if ui.button("Below selection").clicked() {
                 let b = crate::ops::selection_bbox(&app.doc, &app.sel);
@@ -1323,7 +1338,7 @@ fn barcode(ctx: &Context, app: &mut App) {
         if let Ok(m) = encode(st.kind, &st.text) {
             let lines = outlines(&st, &m);
             let layer = app.current_layer_for_vectors();
-            let c = p2(app.settings.device.width / 2.0, app.settings.device.height / 2.0);
+            let c = app.board_rect().center();
             let code = Shape::new(ShapeKind::Path(PathData::from_polylines(&lines)), Xform::translate(c.x, c.y), layer);
             app.checkpoint();
             if !st.kind.is_2d() && st.human_text {
@@ -1488,8 +1503,7 @@ fn nest(ctx: &Context, app: &mut App) {
         }
     }
     if start {
-        let dev = &app.settings.device;
-        match crate::nest::prepare(&app.doc, &app.sel, dev.width, dev.height, &app.settings.nest) {
+        match crate::nest::prepare_on(&app.doc, &app.sel, app.board_rect(), &app.settings.nest) {
             Ok(job) => {
                 app.nest_result = None;
                 app.nest_job = Some(crate::nest::running::start(job, app.rev));
@@ -1591,11 +1605,30 @@ fn rotary(ctx: &Context, app: &mut App) {
     }
 }
 
+/// Help → Check for Updates.
+pub fn update_window(ctx: &Context, app: &mut App) {
+    if !app.win_update {
+        return;
+    }
+    let mut open = true;
+    let mut save = false;
+    egui::Window::new("Check for Updates").open(&mut open).resizable(false).default_pos([300.0, 170.0]).default_width(420.0f32.min(fit_w(ctx))).show(ctx, |ui| save = about_ui(ui, app));
+    if save {
+        app.save_settings(ctx.input(|i| i.time));
+    }
+    app.win_update = open;
+}
+
 /// Version, how this copy was installed, and the update checker. Returns true when a setting changed.
 fn about_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
     use crate::update::{self, State};
     let mut save = false;
     let kind = update::detect();
+    let page = |ui: &mut egui::Ui, app: &mut App, text: &str, url: &str| {
+        if ui.link(text).on_hover_text(url).clicked() {
+            app.open_web(url, ui.input(|i| i.time));
+        }
+    };
     ui.label(RichText::new("About LaserCraft").strong());
     ui.label(format!("Version {} · {} · {} {}", update::CURRENT, kind.label(), std::env::consts::OS, std::env::consts::ARCH));
     #[cfg(target_arch = "wasm32")]
@@ -1622,6 +1655,9 @@ fn about_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
             State::UpToDate(tag) => {
                 ui.label(format!("You have the newest version ({}).", tag.trim_start_matches('v')));
             }
+            State::NoRelease => {
+                ui.label("No version has been published on LaserCraft's GitHub page yet, so there's nothing newer to download.");
+            }
             State::Available { release, asset } => {
                 ui.label(RichText::new(format!("LaserCraft {} is available.", release.tag.trim_start_matches('v'))).color(ACCENT).strong());
                 ui.horizontal_wrapped(|ui| {
@@ -1635,11 +1671,7 @@ fn about_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
                             ui.label(RichText::new(format!("This release has no {} for {}; download another kind from the release page.", kind.label(), std::env::consts::ARCH)).weak());
                         }
                     }
-                    if ui.link("What's new / all downloads").clicked() {
-                        if let Err(e) = update::net::open(&release.page) {
-                            app.error(format!("Couldn't open the browser: {e}"), now);
-                        }
-                    }
+                    page(ui, app, "What's new", &release.page);
                 });
             }
             State::Downloading { asset, done } => {
@@ -1660,7 +1692,8 @@ fn about_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
                     }
                 });
                 if !kind.installs() {
-                    ui.label(RichText::new("Unpack it in place of this copy (close LaserCraft first). Your settings are kept.").size(11.0).weak());
+                    let how = if kind == update::InstallKind::AppImage { "Use this file in place of your old one: close LaserCraft, allow the new file to run as a program, then open it. Your settings are kept." } else { "Unpack it in place of this copy (close LaserCraft first). Your settings are kept." };
+                    ui.label(RichText::new(how).size(11.0).weak());
                 }
             }
             State::Failed(e) => {
@@ -1668,6 +1701,11 @@ fn about_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
             }
         }
     }
+    ui.horizontal(|ui| {
+        page(ui, app, "LaserCraft on GitHub", update::HOME);
+        ui.label("·");
+        page(ui, app, "All downloads", update::RELEASES);
+    });
     save
 }
 

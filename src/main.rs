@@ -44,6 +44,9 @@ mod platform;
 mod raster;
 mod relations;
 mod ruida;
+mod lasers;
+mod boards;
+mod boardui;
 mod toolbar;
 mod rotary;
 mod settings;
@@ -236,6 +239,26 @@ impl Root {
                     app.settings.device.rotary.enabled = true;
                 }
                 "settings" => app.win_settings = true,
+                "boards" => {
+                    app.keep_boards();
+                    let names = ["Side panels", "Shelf and base", "Door", "Small parts", "Acrylic window"];
+                    app.doc.boards[0].name = names[0].into();
+                    for name in &names[1..] {
+                        let n = app.doc.copy_board(0).unwrap_or(0);
+                        app.doc.boards[n].name = (*name).into();
+                    }
+                    app.doc.boards[0].done = true;
+                    app.doc.set_own(4, true);
+                    app.doc.select_board(1);
+                    app.sel.clear();
+                    app.top_tab = app::SideTab::Boards;
+                    app.zoom_to_fit_all();
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                "update" => {
+                    app.win_update = true;
+                    update::net::check(app.update.clone());
+                }
                 "export" => app.win_export = true,
                 "recover" => {
                     // sample entries only (nothing is read from or written to the data folder)
@@ -250,7 +273,7 @@ impl Root {
                     app.win_nest = true;
                     app.sel = (0..app.doc.shapes.len()).collect();
                     let set = crate::nest::NestSettings { time_limit: 0.5, ..Default::default() };
-                    if let Ok(job) = crate::nest::prepare(&app.doc, &app.sel, app.settings.device.width, app.settings.device.height, &set) {
+                    if let Ok(job) = crate::nest::prepare_on(&app.doc, &app.sel, app.board_rect(), &set) {
                         let r = crate::nest::run(&job, &std::sync::atomic::AtomicBool::new(false), &|_| {});
                         app.nest_result = Some((r, app.rev));
                     }
@@ -562,6 +585,7 @@ impl eframe::App for Root {
             }
         }
 
+        app.keep_boards();
         let title = app.title();
         if title != self.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
@@ -587,7 +611,7 @@ impl eframe::App for Root {
         if toolbar::has_options(app.tool) {
             egui::Panel::top("tool_options").frame(bar(10, 4)).show(ui, |ui| toolbar::tool_options(ui, app));
         }
-        let a = egui::Panel::bottom("status").frame(bar(8, 3)).show(ui, |ui| workbench::status_bar(ui, app));
+        let a = egui::Panel::bottom("status").frame(bar(8, 3)).show(ui, |ui| workbench::status_bar(ui, app, &mut run));
         let b = egui::Panel::bottom("palette").frame(bar(6, 5)).show(ui, |ui| workbench::palette(ui, app));
         app.ui_rects.insert("status", a.response.rect.union(b.response.rect));
         let columns = workbench::strip_columns(ui.available_height());
@@ -654,18 +678,6 @@ impl eframe::App for Root {
             app.dirty = true;
             app.zoom_to_fit_all();
         }
-        // a network send finished?
-        let done = app.net_job.as_ref().and_then(|s| s.lock().ok().and_then(|mut g| g.take()));
-        if let Some(r) = done {
-            app.net_job = None;
-            let now = ctx.input(|i| i.time);
-            match r {
-                Ok(m) => app.toast(m, now),
-                Err(e) => app.error(format!("Could not send the job: {e}"), now),
-            }
-        } else if app.net_job.is_some() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(200));
-        }
         // autosave: copies of unsaved projects, a few seconds after editing stops
         {
             let now = ctx.input(|i| i.time);
@@ -700,7 +712,7 @@ impl eframe::App for Root {
                 update::State::Available { release, .. } if !app.update_announced => {
                     app.update_announced = true;
                     let now = ctx.input(|i| i.time);
-                    app.toast(format!("LaserCraft {} is available: Settings → About LaserCraft", release.tag.trim_start_matches('v')), now);
+                    app.toast(format!("LaserCraft {} is available: Help → Check for Updates", release.tag.trim_start_matches('v')), now);
                 }
                 update::State::Checking | update::State::Downloading { .. } => ctx.request_repaint_after(std::time::Duration::from_millis(250)),
                 _ => {}
@@ -723,8 +735,9 @@ impl eframe::App for Root {
             }
         }
         // reported head positions are turned back into bed positions with the current Origin
-        app.laser.axes = app.gcode_axes();
-        if app.laser.poll() || app.laser.connected {
+        app.laser.axes = app.position_axes();
+        app.laser_tick(ctx.input(|i| i.time));
+        if app.laser.connected || app.laser.state.starts_with("Connecting") {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         // text copied or cut in a text box: egui's own clipboard isn't built in (see clipboard_shortcuts in

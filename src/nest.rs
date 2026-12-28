@@ -499,10 +499,16 @@ pub struct Job {
 }
 
 /// Gather the parts (the selection, minus the sheet shape) and the sheet outline.
+#[cfg(test)]
 pub fn prepare(doc: &Document, sel: &[usize], bed_w: f64, bed_h: f64, settings: &NestSettings) -> Result<Job, String> {
+    prepare_on(doc, sel, BBox { min: P2::default(), max: p2(bed_w, bed_h) }, settings)
+}
+
+/// The same, on a sheet lying anywhere (the selected artboard).
+pub fn prepare_on(doc: &Document, sel: &[usize], bed: BBox, settings: &NestSettings) -> Result<Job, String> {
     let mut sel: Vec<usize> = sel.iter().copied().filter(|i| *i < doc.shapes.len()).collect();
     let sheet = match settings.sheet {
-        SheetChoice::WorkArea => vec![vec![p2(0.0, 0.0), p2(bed_w, 0.0), p2(bed_w, bed_h), p2(0.0, bed_h), p2(0.0, 0.0)]],
+        SheetChoice::WorkArea => vec![vec![bed.min, p2(bed.max.x, bed.min.y), bed.max, p2(bed.min.x, bed.max.y), bed.min]],
         SheetChoice::LastSelected => {
             let last = sel.pop().ok_or("Select the parts, then the sheet shape last.")?;
             let s: &Shape = &doc.shapes[last];

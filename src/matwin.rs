@@ -555,7 +555,7 @@ fn generators_window(ctx: &Context, app: &mut App) {
             None => shapes.iter().fold(crate::geom::BBox::EMPTY, |b, s| b.union(&s.bbox())).center(),
         };
         let over = area.is_some_and(|(w, h)| !sel_box.is_empty() && (sel_box.width() - w).abs() < 0.5 && (sel_box.height() - h).abs() < 0.5);
-        let target = if over { sel_box.center() } else { crate::geom::p2(app.settings.device.width / 2.0, app.settings.device.height / 2.0) };
+        let target = if over { sel_box.center() } else { app.board_rect().center() };
         let d = target - middle;
         for s in &mut shapes {
             s.xform = s.xform.then(crate::geom::Xform::translate(d.x, d.y));

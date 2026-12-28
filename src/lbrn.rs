@@ -312,7 +312,7 @@ fn parse_path_data(n: &Node, shared: &mut Shared) -> Option<PathData> {
     Some(PathData { verts, prims })
 }
 
-const KNOWN_ATTRS: &[&str] = &["Type", "CutIndex", "Locked", "W", "H", "Cr", "Rx", "Ry", "N", "Str", "Font", "Data", "File", "VertID", "PrimID", "Gamma", "Contrast", "Brightness", "Name", "HasBackupPath", "ForceCase", "Weld", "LS", "BcCase", "BcTabs", "BcDither", "BcInvert", "BcHalftone", "BcSlices", "BcCut", "BcTextPath", "BcWarp"];
+const KNOWN_ATTRS: &[&str] = &["Type", "CutIndex", "Locked", "W", "H", "Cr", "Rx", "Ry", "N", "Str", "Font", "Data", "File", "VertID", "PrimID", "Gamma", "Contrast", "Brightness", "Name", "HasBackupPath", "ForceCase", "Weld", "LS", "BcCase", "BcTabs", "LcStarts", "BcDither", "BcInvert", "BcHalftone", "BcSlices", "BcCut", "BcTextPath", "BcWarp"];
 
 fn parse_shape(n: &Node, shared: &mut Shared, warnings: &mut Vec<String>) -> Option<Shape> {
     let ty = n.attr("Type").unwrap_or("Path");
@@ -417,6 +417,7 @@ fn parse_shape(n: &Node, shared: &mut Shared, warnings: &mut Vec<String>) -> Opt
     s.locked = n.attr_bool("Locked").unwrap_or(false);
     s.name = n.attr("Name").unwrap_or("").to_string();
     s.tabs = n.attr("BcTabs").map(parse_tabs).unwrap_or_default();
+    s.starts = n.attr("LcStarts").map(parse_tabs).unwrap_or_default();
     s.cut = n.attr("BcCut").and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
     for (k, v) in &n.attrs {
         if !KNOWN_ATTRS.contains(&k.as_str()) {
@@ -481,6 +482,9 @@ fn shape_node(s: &Shape) -> Node {
     n.set("Type", s.type_name()).set("CutIndex", s.layer.to_string());
     if s.locked {
         n.set("Locked", "1");
+    }
+    if !s.starts.is_empty() {
+        n.set("LcStarts", tabs_attr(&s.starts));
     }
     if !s.tabs.is_empty() {
         n.set("BcTabs", tabs_attr(&s.tabs));

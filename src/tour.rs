@@ -40,8 +40,8 @@ const STEPS: &[Step] = &[
         side: None,
     },
     Step {
-        title: "The bed",
-        body: "This is your laser's work area. The cross marks (0, 0): the front-left corner unless you choose another in Settings → Origin. Scroll to zoom, drag with the middle or right mouse button to pan.\n\nThe tabs above it hold several projects at once.",
+        title: "The drawing area",
+        body: "The sheet in the middle is your laser's work area. The cross marks (0, 0): the front-left corner unless you choose another in Settings → Origin. Scroll to zoom, drag with the middle or right mouse button to pan.\n\nThe tabs above it hold several projects at once.",
         target: &["project_tabs", "canvas"],
         side: None,
     },
@@ -58,8 +58,14 @@ const STEPS: &[Step] = &[
         side: Some(SideTab::Layers),
     },
     Step {
+        title: "Artboards: many sheets, one file",
+        body: "Each artboard is one sheet. Add more with the + beside the artboard's label, or bring in several files at once. One .lcab file saves them all.\n\nClick an artboard to select it. The one with the red frame is the only one that burns.",
+        target: &["dock_upper", "canvas"],
+        side: Some(SideTab::Boards),
+    },
+    Step {
         title: "The Laser panel",
-        body: "Start runs the job on the laser. Preview (in the toolbar) shows the path and how long it will take, and never burns.\n\nPress Devices to choose your laser first, or import a LightBurn device profile (.lbdev) there. Stay with the laser while it's running.",
+        body: "Start runs the selected artboard on the laser. Preview (in the toolbar) shows the path and how long it will take, and never burns.\n\nPress Devices to choose your laser first, or import a LightBurn device profile (.lbdev) there. Stay with the laser while it's running.",
         target: &["dock_lower"],
         side: Some(SideTab::Laser),
     },

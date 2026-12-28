@@ -44,6 +44,8 @@ pub struct CanvasState {
     /// Selected node indices of the first selected path (node tool).
     pub nodes: Vec<usize>,
     pub hover_world: Option<P2>,
+    /// An artboard being dragged by its label: which one, what is on it, where it was, where the mouse took hold.
+    pub board_drag: Option<(usize, Vec<usize>, P2, P2)>,
     pub snap_mark: Option<P2>,
     pub last_measure: Option<(P2, P2)>,
     pub rect: Option<Rect>,
@@ -121,6 +123,10 @@ struct Tf {
 }
 
 impl Tf {
+    /// The same view for things measured from `o`.
+    fn from(&self, o: P2) -> Tf {
+        Tf { rect: self.rect, center: self.center - o, zoom: self.zoom }
+    }
     fn s(&self, p: P2) -> Pos2 {
         pos2(self.rect.center().x + ((p.x - self.center.x) * self.zoom) as f32, self.rect.center().y - ((p.y - self.center.y) * self.zoom) as f32)
     }
@@ -327,8 +333,10 @@ impl App {
         let px = 1.0 / zoom;
         let tol = crate::snap::OBJ_SNAP_PX * px;
         let g = (self.settings.grid_step / 10.0).max(0.1);
+        // the grid starts at the selected artboard's corner
+        let o = self.board_rect().min;
         if !self.settings.snap_points {
-            let p = if self.settings.snap_grid { p2((w.x / g).round() * g, (w.y / g).round() * g) } else { w };
+            let p = if self.settings.snap_grid { p2(((w.x - o.x) / g).round() * g + o.x, ((w.y - o.y) / g).round() * g + o.y) } else { w };
             return (crate::snap::Inference { p, ..Default::default() }, Default::default());
         }
         let mut sc = self.scene_near(w, tol, exclude_sel);
@@ -344,7 +352,7 @@ impl App {
                 sc.outlines.push(vec![w2[0], w2[1]]);
             }
         }
-        let inf = crate::snap::infer(w, px, &sc, anchor, &self.canvas.acquired, self.canvas.ref_seg, self.settings.snap_grid.then_some(g));
+        let inf = crate::snap::infer(w, px, &sc, anchor, &self.canvas.acquired, self.canvas.ref_seg, self.settings.snap_grid.then_some((g, o)));
         (inf, sc)
     }
 
@@ -534,8 +542,7 @@ pub fn canvas_ui(app: &mut App, ui: &mut Ui) -> Vec<Action> {
     let size_changed = app.canvas.last_size.map(|s| (s - rect.size()).length() > 2.0).unwrap_or(true);
     app.canvas.last_size = Some(rect.size());
     if !app.view.fitted || (app.canvas.auto_fit && size_changed) {
-        let d = &app.settings.device;
-        let mut b = BBox { min: p2(0.0, 0.0), max: p2(d.width, d.height) };
+        let mut b = app.doc.boards.iter().fold(app.board_rect(), |b, a| b.union(&a.rect()));
         if !app.view.fitted || app.canvas.auto_fit {
             b = (0..app.doc.shapes.len()).fold(b, |b, i| b.union(&app.shape_box(i)));
         }
@@ -591,7 +598,10 @@ pub fn canvas_ui(app: &mut App, ui: &mut Ui) -> Vec<Action> {
         let tf = Tf { rect, center: app.view.center, zoom: app.view.zoom };
         let before = tf.w(hp);
         let mut factor = pinch as f64;
-        if scroll.y.abs() > 0.0 && !scroll_used {
+        if mods.alt && scroll.y.abs() > 0.0 {
+            // Alt + wheel goes up and down, Shift + wheel left and right
+            app.view.center.y += scroll.y as f64 / app.view.zoom;
+        } else if scroll.y.abs() > 0.0 && !scroll_used {
             factor *= (scroll.y as f64 * 0.0025).exp();
         }
         if (factor - 1.0).abs() > 1e-6 {
@@ -629,7 +639,7 @@ pub fn canvas_ui(app: &mut App, ui: &mut Ui) -> Vec<Action> {
     let raw_world = hover.map(|h| tf.w(h));
     app.canvas.hover_world = raw_world;
     let moving_sel = matches!(app.canvas.drag, Some(Drag::Move { .. }));
-    let snaps = !matches!(app.tool, Tool::Select | Tool::Wand | Tool::Lasso | Tool::Trim | Tool::Tabs | Tool::Warp) || moving_sel;
+    let snaps = !matches!(app.tool, Tool::Select | Tool::Wand | Tool::Lasso | Tool::Trim | Tool::Tabs | Tool::Warp | Tool::Position | Tool::StartPoint) || moving_sel;
     // the point the new segment starts from, for horizontal / vertical / parallel inference
     let anchor = match (&app.canvas.drag, app.tool) {
         (Some(Drag::Create { start, .. }), _) | (Some(Drag::Measure { start, .. }), _) => Some(*start),
@@ -733,6 +743,10 @@ pub fn canvas_ui(app: &mut App, ui: &mut Ui) -> Vec<Action> {
                     _ => psnap,
                 };
                 start_drag(app, press, pw, psnap, sel_rect, sel_box, zoom, mods);
+                // working on an artboard selects it
+                if let Some(b) = app.doc.board_at(pw) {
+                    app.pick_board(b);
+                }
             }
         }
         if resp.dragged_by(egui::PointerButton::Primary) {
@@ -741,11 +755,21 @@ pub fn canvas_ui(app: &mut App, ui: &mut Ui) -> Vec<Action> {
             }
         }
         if resp.drag_stopped() {
+            let moving = matches!(app.canvas.drag, Some(Drag::Move { .. }));
             finish_drag(app, raw_world.unwrap_or_default(), mods, zoom);
+            // shapes dropped on another artboard: that one is selected now
+            if let Some(b) = moving.then(|| app.doc.board_of(&ops_bbox(app))).flatten() {
+                app.pick_board(b);
+            }
         }
         if resp.clicked() {
             if let Some(w) = raw_world {
                 click(app, w, snapped, mods, zoom, now);
+                // a clicked shape's artboard, or the one clicked on
+                let shape = app.sel.last().map(|i| app.shape_box(*i)).filter(|b| app.tool == Tool::Select && b.contains(w));
+                if let Some(b) = shape.and_then(|b| app.doc.board_of(&b)).or_else(|| app.doc.board_at(w)) {
+                    app.pick_board(b);
+                }
             }
         }
         if resp.double_clicked() {
@@ -792,13 +816,14 @@ pub fn canvas_ui(app: &mut App, ui: &mut Ui) -> Vec<Action> {
             }
         }
         ui.separator();
-        if ui.button("Fit bed").clicked() {
+        if ui.button("Fit artboard").clicked() {
             run.push(Action::ZoomPage);
             ui.close();
         }
     });
 
     paint(app, ui, &ctx, rect, &tf, &resp, raw_world, snapped, mods, now, primary_pan);
+    crate::boardui::on_canvas(ui, app, rect, now);
 
     if app.doc.shapes.is_empty() && app.screenshot.is_none() && !app.welcome_off && app.settings.show_welcome {
         welcome(ui, app, rect, &mut run);
@@ -835,29 +860,53 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
     } else {
         (col.grid_minor, col.grid_major)
     };
-    let bed = Rect::from_two_pos(tf.s(p2(0.0, 0.0)), tf.s(p2(dev.width, dev.height)));
-    painter.rect_filled(bed.expand(3.0), 4.0, Color32::from_black_alpha(if dark { 70 } else { 25 }));
-    painter.rect_filled(bed, 2.0, bed_fill);
-    if app.settings.show_grid {
-        let major = app.settings.grid_step.max(1.0);
-        let minor = major / 10.0;
-        if minor * zoom > 6.0 {
-            draw_grid(&painter, tf, &dev, minor, grid_minor);
+    // every artboard; the one that burns is drawn last, in its red frame
+    let on = app.board_rect();
+    let bed = Rect::from_two_pos(tf.s(on.min), tf.s(on.max));
+    let mut sheets: Vec<BBox> = app.doc.boards.iter().enumerate().filter(|(i, _)| *i != app.doc.board).map(|(_, b)| b.rect()).collect();
+    sheets.push(on);
+    for (k, b) in sheets.iter().enumerate() {
+        let r = Rect::from_two_pos(tf.s(b.min), tf.s(b.max));
+        if !r.expand(6.0).intersects(rect) {
+            continue;
         }
-        draw_grid(&painter, tf, &dev, major, grid_major);
+        let selected = k + 1 == sheets.len();
+        painter.rect_filled(r.expand(3.0), 4.0, Color32::from_black_alpha(if dark { 70 } else { 25 }));
+        painter.rect_filled(r, 2.0, if selected { bed_fill } else { bed_fill.lerp_to_gamma(col.canvas, 0.35) });
+        if app.settings.show_grid {
+            let from = tf.from(b.min);
+            let major = app.settings.grid_step.max(1.0);
+            let minor = major / 10.0;
+            if minor * zoom > 6.0 && selected {
+                draw_grid(&painter, &from, b.width(), b.height(), minor, grid_minor);
+            }
+            if major * zoom > 4.0 {
+                draw_grid(&painter, &from, b.width(), b.height(), major, grid_major);
+            }
+        }
+        if selected && sheets.len() > 1 {
+            painter.rect_stroke(r.expand(2.0), 2.0, Stroke::new(3.0, theme::STOP), StrokeKind::Outside);
+        }
+    }
+    // places on the laser's bed, on screen: the selected artboard lies in the laser's home corner
+    let tb = tf.from(P2::default() - app.to_bed());
+    let tb = &tb;
+    if app.settings.show_grid {
         // ruler numbers at round steps of the chosen units (1, 2, 5, 10… mm or inches)
         let f = app.settings.units.factor();
         let step_u = nice_step(80.0 / zoom * f);
         // counted from the laser's zero (Settings → Laser → Origin)
         let axes = crate::gcode::Axes::of(&dev, false);
         let label = |n: f64| fmt_num(((n * f) * 1e6).round() / 1e6);
-        for (x, n) in ruler_marks(dev.width, axes.flip_x, axes.zero.x, step_u / f) {
-            painter.text(tf.s(p2(x, 0.0)) + vec2(2.0, 3.0), Align2::LEFT_TOP, label(n), FontId::proportional(10.0), col.weak);
+        let (lo, hi) = (on.min + app.to_bed(), on.max + app.to_bed());
+        let inside = |v: f64, a: f64, b: f64| v >= a - 1e-6 && v <= b + 1e-6;
+        for (x, n) in ruler_marks(dev.width.max(hi.x), axes.flip_x, axes.zero.x, step_u / f).into_iter().filter(|(x, _)| inside(*x, lo.x, hi.x)) {
+            painter.text(tb.s(p2(x, lo.y)) + vec2(2.0, 3.0), Align2::LEFT_TOP, label(n), FontId::proportional(10.0), col.weak);
         }
-        for (y, n) in ruler_marks(dev.height, axes.flip_y, axes.zero.y, step_u / f) {
+        for (y, n) in ruler_marks(dev.height.max(hi.y), axes.flip_y, axes.zero.y, step_u / f).into_iter().filter(|(y, _)| inside(*y, lo.y, hi.y)) {
             // the front edge's number would sit on the X ruler's
-            if y > 1e-6 {
-                painter.text(tf.s(p2(0.0, y)) + vec2(-4.0, 0.0), Align2::RIGHT_CENTER, label(n), FontId::proportional(10.0), col.weak);
+            if y > lo.y + 1e-6 {
+                painter.text(tb.s(p2(lo.x, y)) + vec2(-4.0, 0.0), Align2::RIGHT_CENTER, label(n), FontId::proportional(10.0), col.weak);
             }
         }
     }
@@ -878,7 +927,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
                 for i in 0..=n {
                     let bp = bil(i as f64 / n as f64, j as f64 / n as f64);
                     let uv = h.apply(bp);
-                    mesh.vertices.push(egui::epaint::Vertex { pos: tf.s(bp), uv: pos2(uv.x as f32, uv.y as f32), color: Color32::from_white_alpha(alpha) });
+                    mesh.vertices.push(egui::epaint::Vertex { pos: tb.s(bp), uv: pos2(uv.x as f32, uv.y as f32), color: Color32::from_white_alpha(alpha) });
                 }
             }
             for j in 0..n {
@@ -894,24 +943,32 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
     // rotary: the band one turn around the object covers, centered on the design
     if app.rotary_on() {
         let r = &app.settings.device.rotary;
-        let y0 = crate::rotary::centre_line(&app.doc, dev.height);
+        let y0 = crate::rotary::centre_line(&app.burn_doc(), dev.height);
         let half = r.circumference() / 2.0;
         let band = Color32::from_rgba_unmultiplied(230, 150, 60, 200);
         for y in [y0 - half, y0 + half] {
-            let a = tf.s(p2(0.0, y));
-            let b = tf.s(p2(dev.width, y));
+            let a = tb.s(p2(0.0, y));
+            let b = tb.s(p2(dev.width, y));
             painter.extend(egui::Shape::dashed_line(&[a, b], Stroke::new(1.5, band), 8.0, 5.0));
         }
-        painter.text(tf.s(p2(dev.width, y0 + half)) + vec2(-4.0, -4.0), Align2::RIGHT_BOTTOM, format!("rotary: one turn, {} {}", fmt_num(app.settings.units.round(r.circumference())), app.settings.units.suffix()), FontId::proportional(11.0), band);
-        painter.line_segment([tf.s(p2(0.0, y0)), tf.s(p2(dev.width, y0))], Stroke::new(1.0, band.gamma_multiply(0.5)));
+        painter.text(tb.s(p2(dev.width, y0 + half)) + vec2(-4.0, -4.0), Align2::RIGHT_BOTTOM, format!("rotary: one turn, {} {}", fmt_num(app.settings.units.round(r.circumference())), app.settings.units.suffix()), FontId::proportional(11.0), band);
+        painter.line_segment([tb.s(p2(0.0, y0)), tb.s(p2(dev.width, y0))], Stroke::new(1.0, band.gamma_multiply(0.5)));
     }
     // the laser's (0, 0), with its X and Y pointing the way it counts
     let axes = crate::gcode::Axes::of(&dev, false);
-    let o = tf.s(axes.zero);
+    let o = tb.s(axes.zero);
     let (ax, ay) = (if axes.flip_x { -22.0 } else { 22.0 }, if axes.flip_y { 22.0 } else { -22.0 });
     painter.circle_filled(o, 4.0, ACCENT);
     painter.line_segment([o, o + vec2(ax, 0.0)], Stroke::new(2.0, Color32::from_rgb(230, 80, 80)));
     painter.line_segment([o, o + vec2(0.0, ay)], Stroke::new(2.0, Color32::from_rgb(90, 200, 90)));
+    // where the laser head is now
+    if app.laser.connected && app.laser.machine_pos {
+        let h = tb.s(p2(app.laser.pos.0, app.laser.pos.1));
+        let c = Color32::from_rgb(225, 40, 40);
+        painter.circle_stroke(h, 7.0, Stroke::new(1.6, c));
+        painter.line_segment([h - vec2(11.0, 0.0), h + vec2(11.0, 0.0)], Stroke::new(1.2, c));
+        painter.line_segment([h - vec2(0.0, 11.0), h + vec2(0.0, 11.0)], Stroke::new(1.2, c));
+    }
 
     // bitmaps first (they sit under vectors, like LightBurn)
     let shapes_snapshot: Vec<(usize, Shape)> = app.doc.shapes.iter().enumerate().filter(|(_, s)| s.is_bitmap()).map(|(i, s)| (i, s.clone())).collect();
@@ -937,18 +994,21 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
         let step = 2f64.powf((2.5 / zoom).max(0.05).log2().round()).max(0.05);
         let transforming = matches!(app.canvas.drag, Some(Drag::Move { .. }) | Some(Drag::Scale { .. }) | Some(Drag::Rotate { .. }));
         if !transforming && (app.fill_cache.0 != app.rev || (app.fill_cache.1 - step).abs() > step * 0.2) {
-            let mut per_layer: std::collections::BTreeMap<usize, Vec<Vec<P2>>> = Default::default();
-            let fill_layer = |layer: usize| matches!(app.doc.cut(layer).map(|c| c.mode).unwrap_or(CutMode::Line), CutMode::Fill | CutMode::FillLine | CutMode::OffsetFill);
-            for lines in &app.outline_cache.1 {
+            // (each artboard by itself: it can have its own settings)
+            let mut per_layer: std::collections::BTreeMap<(usize, usize), Vec<Vec<P2>>> = Default::default();
+            let own = app.doc.any_own();
+            let fill_layer = |b: usize, layer: usize| matches!(app.doc.cuts_of(b).iter().find(|c| c.index == layer).map(|c| c.mode).unwrap_or(CutMode::Line), CutMode::Fill | CutMode::FillLine | CutMode::OffsetFill);
+            for (i, lines) in app.outline_cache.1.iter().enumerate() {
+                let b = if own { app.doc.board_of(&app.shape_box(i)).unwrap_or(app.doc.board) } else { app.doc.board };
                 for l in lines {
                     let layer = l[0].x as usize;
-                    if fill_layer(layer) && is_closed(&l[1..]) {
-                        per_layer.entry(layer).or_default().push(l[1..].to_vec());
+                    if fill_layer(b, layer) && is_closed(&l[1..]) {
+                        per_layer.entry((b, layer)).or_default().push(l[1..].to_vec());
                     }
                 }
             }
             let mut fills = Vec::new();
-            for (layer, rings) in per_layer {
+            for ((_, layer), rings) in per_layer {
                 let segs: Vec<(P2, P2)> = crate::gcode::fill_segments(&rings, step, 0.0).into_iter().flatten().collect();
                 fills.push((layer, segs));
             }
@@ -963,7 +1023,12 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
     }
     // vector outlines
     let view_box = BBox { min: tf.w(rect.left_bottom()), max: tf.w(rect.right_top()) };
-    let bed_box = crate::gcode::bed_box(&dev);
+    let bed_box = {
+        let (b, d) = (crate::gcode::bed_box(&dev), app.to_bed());
+        BBox { min: b.min - d, max: b.max - d }
+    };
+    // artboards with their own cut settings can hide other layers
+    let own_hidden: Option<Vec<std::collections::HashSet<usize>>> = app.doc.any_own().then(|| (0..app.doc.boards.len()).map(|i| app.doc.cuts_of(i).iter().filter(|c| c.hide).map(|c| c.index).collect()).collect());
     let mut sel_mask = vec![false; app.doc.shapes.len()];
     for &i in &app.sel {
         if let Some(m) = sel_mask.get_mut(i) {
@@ -978,6 +1043,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
         if !sb.intersects(&view_box) {
             continue;
         }
+        let hidden = own_hidden.as_ref().and_then(|o| app.doc.board_of(&sb).map(|b| &o[b])).unwrap_or(&hidden);
         // a whole shape no bigger than a pixel each way: one dot at its center
         let tiny = sb.width() * zoom <= DOT_SIZE_PX && sb.height() * zoom <= DOT_SIZE_PX;
         for l in lines {
@@ -1146,21 +1212,21 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
                     // the short hops between dots along a row aren't drawn
                     if m.power > 0.0 {
                         let c = display_color(m.layer, true).gamma_multiply(0.15 + 0.85 * m.power.clamp(0.0, 1.0));
-                        painter.line_segment([tf.s(m.from), tf.s(m.to)], Stroke::new(w, c));
+                        painter.line_segment([tb.s(m.from), tb.s(m.to)], Stroke::new(w, c));
                     } else if (m.from.y - m.to.y).abs() > 1e-6 {
-                        painter.line_segment([tf.s(m.from), tf.s(m.to)], Stroke::new(0.5, col.weak.gamma_multiply(0.3)));
+                        painter.line_segment([tb.s(m.from), tb.s(m.to)], Stroke::new(0.5, col.weak.gamma_multiply(0.3)));
                     }
                     continue;
                 }
                 if m.power <= 0.0 {
-                    painter.add(EShape::dashed_line(&[tf.s(m.from), tf.s(m.to)], Stroke::new(0.7, col.weak.gamma_multiply(0.5)), 4.0, 4.0));
+                    painter.add(EShape::dashed_line(&[tb.s(m.from), tb.s(m.to)], Stroke::new(0.7, col.weak.gamma_multiply(0.5)), 4.0, 4.0));
                 } else {
                     let c = display_color(m.layer, true);
-                    painter.line_segment([tf.s(m.from), tf.s(m.to)], Stroke::new(1.4, c.gamma_multiply(0.35 + 0.65 * m.power.min(1.0))));
+                    painter.line_segment([tb.s(m.from), tb.s(m.to)], Stroke::new(1.4, c.gamma_multiply(0.35 + 0.65 * m.power.min(1.0))));
                 }
             }
             if n > 0 {
-                let head = tf.s(job.moves[n - 1].to);
+                let head = tb.s(job.moves[n - 1].to);
                 painter.circle_filled(head, 5.0, Color32::from_rgb(255, 60, 40));
                 if app.preview_playing {
                     painter.circle_stroke(head, 9.0, Stroke::new(1.5, Color32::from_rgb(255, 60, 40).gamma_multiply(0.6)));
@@ -1276,6 +1342,17 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
         }
     }
 
+    // start points set by hand
+    if app.tool == Tool::StartPoint {
+        for s in &app.doc.shapes {
+            for p in &s.starts {
+                let c = tf.s(s.xform.apply(*p));
+                painter.circle_filled(c, 5.0, theme::START);
+                painter.circle_stroke(c, 5.0, Stroke::new(1.5, Color32::WHITE));
+            }
+        }
+    }
+
     // tool hover feedback
     if let Some(w) = raw_world {
         match app.tool {
@@ -1283,6 +1360,24 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
                 if let Some((_, _, _, removed)) = trim_candidate(app, w, zoom) {
                     painter.add(EShape::line(removed.iter().map(|p| tf.s(*p)).collect(), Stroke::new(4.0, Color32::from_rgb(235, 70, 60))));
                 }
+            }
+            Tool::StartPoint => {
+                if let Some((si, hit)) = start_target(app, w, zoom) {
+                    let s = &app.doc.shapes[si];
+                    let (at, text) = match hit {
+                        TabHit::Existing(k) => (s.starts[k], "remove start point"),
+                        TabHit::New(p) => (p, "start here"),
+                    };
+                    let c = tf.s(s.xform.apply(at));
+                    painter.circle_stroke(c, 8.0, Stroke::new(2.0, ACCENT));
+                    painter.text(c + vec2(11.0, -11.0), Align2::LEFT_BOTTOM, text, FontId::proportional(11.0), ACCENT);
+                }
+            }
+            Tool::Position => {
+                let p = w + app.to_bed();
+                let ok = crate::gcode::bed_box(&app.settings.device).contains(p);
+                let c = tf.s(w);
+                painter.text(c + vec2(14.0, -10.0), Align2::LEFT_BOTTOM, if !app.laser.connected { "connect to the laser first" } else if ok { "move the head here" } else { "off the laser's bed" }, FontId::proportional(11.0), ACCENT);
             }
             Tool::Tabs => match tab_target(app, w, zoom) {
                 Some((si, TabHit::Existing(k))) => {
@@ -1441,7 +1536,8 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
     if hover.is_some() {
         match app.tool {
             Tool::Rect | Tool::Ellipse | Tool::Polygon | Tool::Line | Tool::Text | Tool::Measure | Tool::Pen | Tool::Arc | Tool::Star | Tool::Lasso | Tool::Wand => ctx.set_cursor_icon(egui::CursorIcon::Crosshair),
-            Tool::Trim | Tool::Fillet | Tool::Tabs | Tool::Warp => ctx.set_cursor_icon(egui::CursorIcon::PointingHand),
+            Tool::Trim | Tool::Fillet | Tool::Tabs | Tool::Warp | Tool::StartPoint => ctx.set_cursor_icon(egui::CursorIcon::PointingHand),
+            Tool::Position => ctx.set_cursor_icon(egui::CursorIcon::Crosshair),
             _ => {}
         }
     }
@@ -1470,19 +1566,19 @@ fn nice_step(raw: f64) -> f64 {
     10.0 * p
 }
 
-fn draw_grid(painter: &egui::Painter, tf: &Tf, dev: &crate::gcode::Device, step: f64, c: Color32) {
-    let n = (dev.width / step) as usize + (dev.height / step) as usize;
+fn draw_grid(painter: &egui::Painter, tf: &Tf, w: f64, h: f64, step: f64, c: Color32) {
+    let n = (w / step) as usize + (h / step) as usize;
     if n > 600 {
         return;
     }
     let mut x = 0.0;
-    while x <= dev.width + 1e-9 {
-        painter.line_segment([tf.s(p2(x, 0.0)), tf.s(p2(x, dev.height))], Stroke::new(1.0, c));
+    while x <= w + 1e-9 {
+        painter.line_segment([tf.s(p2(x, 0.0)), tf.s(p2(x, h))], Stroke::new(1.0, c));
         x += step;
     }
     let mut y = 0.0;
-    while y <= dev.height + 1e-9 {
-        painter.line_segment([tf.s(p2(0.0, y)), tf.s(p2(dev.width, y))], Stroke::new(1.0, c));
+    while y <= h + 1e-9 {
+        painter.line_segment([tf.s(p2(0.0, y)), tf.s(p2(w, y))], Stroke::new(1.0, c));
         y += step;
     }
 }
@@ -2301,6 +2397,33 @@ fn click(app: &mut App, w: P2, snapped: P2, mods: egui::Modifiers, zoom: f64, no
             }
             return;
         }
+        Tool::Position => {
+            let p = w + app.to_bed();
+            app.go_to(p, now);
+            return;
+        }
+        Tool::StartPoint => {
+            match start_target(app, w, zoom) {
+                Some((si, TabHit::Existing(k))) => {
+                    app.checkpoint();
+                    app.doc.shapes[si].starts.remove(k);
+                    app.touch();
+                }
+                Some((si, TabHit::New(local))) => {
+                    app.checkpoint();
+                    let s = &mut app.doc.shapes[si];
+                    // one for each outline: a new one takes the old one's place
+                    let lines = s.local_outline(0.02);
+                    let line_of = |p: P2| (0..lines.len()).min_by(|a, b| crate::toolpath::project(&lines[*a], p).1.total_cmp(&crate::toolpath::project(&lines[*b], p).1));
+                    let mine = line_of(local);
+                    s.starts.retain(|p| line_of(*p) != mine);
+                    s.starts.push(local);
+                    app.touch();
+                }
+                None => {}
+            }
+            return;
+        }
         Tool::Tabs => {
             match tab_target(app, w, zoom) {
                 Some((si, TabHit::Existing(k))) => {
@@ -2526,6 +2649,39 @@ enum TabHit {
     New(P2),
 }
 
+/// Set Start Point: a start point under the pointer, or a place on a closed outline (its corners pull).
+fn start_target(app: &App, w: P2, zoom: f64) -> Option<(usize, TabHit)> {
+    let reach = 8.0 / zoom;
+    for (si, s) in app.doc.shapes.iter().enumerate() {
+        if let Some(k) = s.starts.iter().position(|t| s.xform.apply(*t).dist(w) <= reach) {
+            return Some((si, TabHit::Existing(k)));
+        }
+    }
+    let Some((si, TabHit::New(local))) = tab_target_new(app, w, zoom) else { return None };
+    let s = &app.doc.shapes[si];
+    let at = s.xform.apply(local);
+    // the real corners of the outline: where its direction changes
+    let corner = s
+        .local_outline(0.02)
+        .iter()
+        .filter(|l| is_closed(l) && l.len() > 3)
+        .flat_map(|l| {
+            let r = &l[..l.len() - 1];
+            let n = r.len();
+            (0..n)
+                .filter(|i| {
+                    let (a, b) = ((r[*i] - r[(*i + n - 1) % n]).normalized(), (r[(*i + 1) % n] - r[*i]).normalized());
+                    a.dot(b) < 0.94
+                })
+                .map(|i| r[i])
+                .collect::<Vec<_>>()
+        })
+        .map(|p| (p, s.xform.apply(p).dist(at)))
+        .filter(|(_, d)| *d <= reach * 1.6)
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    Some((si, TabHit::New(corner.map(|c| c.0).unwrap_or(local))))
+}
+
 fn tab_target(app: &App, w: P2, zoom: f64) -> Option<(usize, TabHit)> {
     let reach = 8.0 / zoom;
     // a tab under the pointer first
@@ -2534,6 +2690,12 @@ fn tab_target(app: &App, w: P2, zoom: f64) -> Option<(usize, TabHit)> {
             return Some((si, TabHit::Existing(k)));
         }
     }
+    tab_target_new(app, w, zoom)
+}
+
+/// The place on a closed outline under the pointer.
+fn tab_target_new(app: &App, w: P2, zoom: f64) -> Option<(usize, TabHit)> {
+    let reach = 8.0 / zoom;
     let mut best: Option<(usize, P2, f64)> = None;
     for (si, s) in app.doc.shapes.iter().enumerate() {
         if s.locked || s.is_bitmap() || !app.doc.cut(s.layer).map(|c| c.output).unwrap_or(true) {
@@ -2617,7 +2779,9 @@ fn draw_off_bed(app: &mut App, painter: &egui::Painter, tf: &Tf, bed_box: BBox, 
             let _ = s;
             let sb = app.shape_box(i);
             let burning = app.outline_cache.1.get(i).map(|ls| ls.iter().any(|l| burns(l[0].x as usize))).unwrap_or(false);
-            if burning && !sb.is_empty() && !bed_box.contains_box(&sb) {
+            // on the artboard that burns but off the laser's bed, or on no artboard at all
+            let board = app.doc.board_of(&sb);
+            if burning && !sb.is_empty() && board.is_none_or(|b| b == app.doc.board && !bed_box.contains_box(&sb)) {
                 boxes.push(sb);
             }
         }
@@ -2646,7 +2810,7 @@ fn draw_off_bed(app: &mut App, painter: &egui::Painter, tf: &Tf, bed_box: BBox, 
             painter.galley(tag.min + vec2(4.0, 1.5), g, Color32::WHITE);
         }
     }
-    let msg = format!("{count} shape{} outside the bed won't burn", if *count == 1 { "" } else { "s" });
+    let msg = format!("{count} shape{} off the bed or on no artboard won't burn", if *count == 1 { "" } else { "s" });
     let g = painter.layout_no_wrap(msg, FontId::proportional(12.0), Color32::WHITE);
     let banner = Rect::from_min_size(canvas.left_top() + vec2(12.0, 10.0), g.size() + vec2(16.0, 8.0));
     painter.rect_filled(banner, 5.0, red.gamma_multiply(0.9));
@@ -2839,7 +3003,7 @@ fn welcome(ui: &mut Ui, app: &App, rect: Rect, run: &mut Vec<Action>) {
 fn draw_guides(app: &App, painter: &egui::Painter, tf: &Tf, active: bool) {
     use crate::snap::PointKind;
     let green = Color32::from_rgb(60, 200, 110);
-    let sketching = !matches!(app.tool, Tool::Select | Tool::Pan | Tool::Wand | Tool::Lasso | Tool::Trim | Tool::Tabs | Tool::Warp | Tool::Nodes | Tool::Relate | Tool::Dimension | Tool::MirrorLine) || matches!(app.canvas.drag, Some(Drag::Move { .. }) | Some(Drag::NodeMove { .. }));
+    let sketching = !matches!(app.tool, Tool::Select | Tool::Pan | Tool::Wand | Tool::Lasso | Tool::Trim | Tool::Tabs | Tool::Position | Tool::StartPoint | Tool::Warp | Tool::Nodes | Tool::Relate | Tool::Dimension | Tool::MirrorLine) || matches!(app.canvas.drag, Some(Drag::Move { .. }) | Some(Drag::NodeMove { .. }));
     if !sketching {
         return;
     }

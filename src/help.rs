@@ -9,6 +9,7 @@ use egui::{vec2, Color32, Context, FontId, RichText};
 
 const TOPICS: &[&str] = &[
     include_str!("../help/01-getting-started.md"),
+    include_str!("../help/09-artboards.md"),
     include_str!("../help/02-drawing.md"),
     include_str!("../help/03-guides-relations-dimensions.md"),
     include_str!("../help/04-arranging-arrays.md"),
@@ -227,7 +228,8 @@ mod tests {
     fn search_finds_topics_and_shortcuts() {
         let app = App::new(crate::settings::Settings::default());
         let r = matching(&app, "driving dimension");
-        assert!(r.contains(&2), "dimensions topic should match");
+        let dimensions = TOPICS.iter().position(|t| title(t).to_lowercase().contains("dimension")).unwrap();
+        assert!(r.contains(&dimensions), "dimensions topic should match");
         assert!(matching(&app, "").len() == TOPICS.len() + 1);
         assert!(matching(&app, "zzqqxx").is_empty());
         assert!(shortcuts_text(&app).contains("Ctrl+S"));

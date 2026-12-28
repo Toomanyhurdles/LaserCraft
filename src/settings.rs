@@ -306,7 +306,7 @@ impl Settings {
             "ui_scale": self.ui_scale,
             "units": if self.units == Units::Mm { "mm" } else { "in" },
             "keymap": self.keymap.to_json(),
-            "device": { "name": d.name, "width": d.width, "height": d.height, "origin": d.origin, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "ip": d.ip, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null),
+            "device": { "name": d.name, "width": d.width, "height": d.height, "origin": d.origin, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "ip": d.ip, "by_network": d.by_network, "home_set": d.home_set, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null),
                 "inner_first": d.opt.inner_first, "reduce_travel": d.opt.reduce_travel, "best_direction": d.opt.best_direction, "best_start": d.opt.best_start },
             "mcp": { "command": self.mcp.command, "args": self.mcp.args, "tool": self.mcp.tool, "instructions": self.mcp.instructions },
             "recent": self.recent,
@@ -374,6 +374,8 @@ impl Settings {
             dv.dynamic_power = b(d, "dynamic_power").unwrap_or(true);
             dv.controller = crate::gcode::Controller::from_id(&t(d, "controller").unwrap_or_default());
             dv.ip = t(d, "ip").unwrap_or_default();
+            dv.by_network = b(d, "by_network").unwrap_or(!dv.ip.trim().is_empty());
+            dv.home_set = b(d, "home_set").unwrap_or(false);
             if let Some(g) = d.get("galvo").and_then(|g| serde_json::from_value(g.clone()).ok()) {
                 dv.galvo = g;
             }

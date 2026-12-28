@@ -24,11 +24,11 @@ macro_rules! actions {
 
 actions! {
     New: "New", New, "File", "Start a new, empty project", ["Ctrl+N"], ["Ctrl+N"];
-    Open: "Open", Open, "File", "Open a project (LaserCraft .burn, LightBurn .lbrn2 / .lbrn), or a drawing (SVG, DXF, PDF)", ["Ctrl+O"], ["Ctrl+O"];
+    Open: "Open", Open, "File", "Open a project (LaserCraft .lcab, LightBurn .lbrn2 / .lbrn), or a drawing (SVG, DXF, PDF)", ["Ctrl+O"], ["Ctrl+O"];
     Import: "Import", Import, "File", "Add a drawing (SVG, DXF, PDF), a picture (PNG, JPG, BMP…), an EZCad2 file or another project to this one", ["Ctrl+I"], ["Ctrl+I"];
     Export: "Export", Export, "File", "Save the design or the selection as SVG, DXF, PDF, PNG or G-code", ["Ctrl+Shift+E"], ["Ctrl+Shift+E"];
-    Save: "Save", Save, "File", "Save the project: new projects as LaserCraft .burn (keeps everything), LightBurn projects as .lbrn2", ["Ctrl+S"], ["Ctrl+S"];
-    SaveAs: "Save As", SaveAs, "File", "Save the project under a new name, as LaserCraft .burn or LightBurn .lbrn2", ["Ctrl+Shift+S"], ["Ctrl+Shift+S"];
+    Save: "Save", Save, "File", "Save the project with all its artboards in one LaserCraft .lcab file (a LightBurn project with one artboard stays .lbrn2)", ["Ctrl+S"], ["Ctrl+S"];
+    SaveAs: "Save As", SaveAs, "File", "Save the project under a new name, as LaserCraft .lcab or LightBurn .lbrn2", ["Ctrl+Shift+S"], ["Ctrl+Shift+S"];
     ExportGcode: "Save G-code", Export, "File", "Write the laser job as a file: G-code, an .rd file for Ruida, or .egv for a K40", ["Alt+X"], ["Alt+X"];
     Undo: "Undo", Undo, "Edit", "Undo the last change", ["Ctrl+Z"], ["Ctrl+Z"];
     Redo: "Redo", Redo, "Edit", "Redo what you undid", ["Ctrl+Shift+Z"], ["Ctrl+Y", "Ctrl+Shift+Z"];
@@ -39,7 +39,7 @@ actions! {
     PasteInPlace: "Paste in Place", Paste, "Edit", "Paste exactly where it was copied", ["Alt+V"], ["Ctrl+Shift+V"];
     Duplicate: "Duplicate", Duplicate, "Edit", "Duplicate the selection in place", ["Ctrl+D"], ["Ctrl+D"];
     Delete: "Delete", Delete, "Edit", "Delete the selection", ["Delete", "Backspace"], ["Delete", "Backspace"];
-    SelectAll: "Select All", SelectAll, "Edit", "Select every shape", ["Ctrl+A"], ["Ctrl+A"];
+    SelectAll: "Select All", SelectAll, "Edit", "Select every shape on the selected artboard", ["Ctrl+A"], ["Ctrl+A"];
     ToolSelect: "Select", Select, "Sketch", "Select and move shapes. Drag left-to-right to pick shapes fully inside, right-to-left to pick anything touched", ["Escape"], ["Escape"];
     ToolPan: "Pan", Pan, "Sketch", "Drag the view. Middle- or right-drag pans with any tool; Space + drag too", [], ["Shift+P"];
     ToolLine: "Line", Line, "Sketch", "Draw lines: click points, double-click or Enter to finish, click the first point to close", ["Ctrl+L"], ["L"];
@@ -71,12 +71,12 @@ actions! {
     AlignVCenter: "Align Centers (V)", AlignVCenter, "Arrange", "Line up vertical centers", ["Alt+PgUp"], ["Alt+PgUp"];
     DistributeH: "Distribute H", DistributeH, "Arrange", "Even horizontal spacing", [], [];
     DistributeV: "Distribute V", DistributeV, "Arrange", "Even vertical spacing", [], [];
-    PageCenter: "Center on Bed", PageCenter, "Arrange", "Move the selection to the middle of the work area", ["P"], ["Shift+C"];
+    PageCenter: "Center on Artboard", PageCenter, "Arrange", "Move the selection to the middle of the selected artboard", ["P"], ["Shift+C"];
     PushFront: "Bring to Front", Front, "Arrange", "Draw (and burn) this first", ["Ctrl+PgUp"], ["Ctrl+PgUp"];
     PushBack: "Send to Back", Back, "Arrange", "Draw (and burn) this last", ["Ctrl+PgDown"], ["Ctrl+PgDown"];
     ZoomIn: "Zoom In", ZoomIn, "View", "Zoom in", ["Ctrl+="], ["Ctrl+="];
     ZoomOut: "Zoom Out", ZoomOut, "View", "Zoom out", ["Ctrl+-"], ["Ctrl+-"];
-    ZoomPage: "Fit Bed", ZoomFit, "View", "Show the whole work area", ["Ctrl+0"], ["F"];
+    ZoomPage: "Fit Artboard", ZoomFit, "View", "Show the whole selected artboard", ["Ctrl+0"], ["F"];
     ZoomSelection: "Fit Selection", ZoomSel, "View", "Zoom to the selection", ["Ctrl+Shift+A"], ["Shift+F"];
     ToggleFilled: "Filled View", Filled, "View", "Show closed shapes filled", [], [];
     ToggleGrid: "Grid", Grid, "View", "Show the grid", [], ["G"];
@@ -89,7 +89,13 @@ actions! {
     ImageReset: "Reset Adjust", Reset, "Image", "Reset brightness, contrast and gamma", [], [];
     LaserConnect: "Connect", Connect, "Laser", "Connect to a GRBL laser over USB/serial", [], [];
     LaserHome: "Home", Home, "Laser", "Send the laser to its home position ($H)", [], [];
-    LaserFrame: "Frame", Frame, "Laser", "Move the head around the job outline with the laser off: nothing burns", [], [];
+    LaserFrame: "Frame", Frame, "Laser", "Move the head around the job's outer box with the laser off: nothing burns", [], [];
+    LaserFrameShape: "Frame Shape", FrameShape, "Laser", "Move the head around the shapes themselves, like a rubber band, with the laser off: nothing burns", [], [];
+    LaserGoOrigin: "Go to Origin", GoOrigin, "Laser", "Move the head to the point jobs count from, with the laser off", [], [];
+    LaserSend: "Send to Laser", SendFile, "Laser", "Put the job in the laser's memory without starting it (Ruida)", [], [];
+    LaserFiles: "File List", FileList, "Laser", "The files in the laser's memory (Ruida)", [], [];
+    ToolPosition: "Position Laser", Position, "Laser", "Click on the bed to move the laser head there, with the laser off", [], [];
+    ToolStartPoint: "Set Start Point", StartPoint, "Modify", "Choose where the laser starts cutting a closed shape: click one of its points", [], [];
     LaserStart: "Start", Start, "Laser", "Start burning: the laser fires and burns the job", ["Alt+Shift+S"], ["Alt+Shift+S"];
     LaserPause: "Pause", Pause, "Laser", "Pause / resume", [], [];
     LaserStop: "Stop", Stop, "Laser", "Stop now", ["Ctrl+Cancel"], [];
@@ -134,6 +140,14 @@ actions! {
     Materials: "Materials", Materials, "Laser", "Your saved settings for each material: apply them to layers, share them as a file", [], [];
     Rotary: "Rotary", Rotary, "Laser", "Burn around cylinders with a roller or chuck rotary", [], [];
     Nest: "Nest", Nest, "Arrange", "Move and rotate the selected shapes to fit tightly on the work area or another shape", [], [];
+    NewBoard: "New Artboard", NewBoard, "Artboards", "Add an empty artboard next to the others: one more sheet in this project", [], [];
+    DuplicateBoard: "Duplicate Artboard", DuplicateBoard, "Artboards", "Copy the selected artboard with everything on it", [], [];
+    DeleteBoard: "Delete Artboard", Delete, "Artboards", "Delete the selected artboard with everything on it", [], [];
+    AddBoards: "Add Files as Artboards", AddBoards, "Artboards", "Bring in several files at once (LightBurn, LaserCraft, SVG, DXF, PDF, pictures), each on an artboard of its own", [], [];
+    TidyBoards: "Arrange Artboards", TidyBoards, "Artboards", "Put the artboards in neat rows, in the order of the list", [], [];
+    NextBoard: "Next Artboard", ArrowRight, "Artboards", "Select the next artboard and show it", ["PgDown"], ["PgDown"];
+    PreviousBoard: "Previous Artboard", ArrowLeft, "Artboards", "Select the artboard before this one and show it", ["PgUp"], ["PgUp"];
+    ZoomBoards: "Show All Artboards", ZoomFit, "View", "Show every artboard", ["Ctrl+9"], ["Ctrl+9"];
     NewTab: "New Tab", NewTab, "File", "Open an empty project in a new tab", ["Ctrl+Shift+N"], ["Ctrl+Shift+N"];
     DuplicateTab: "Duplicate Tab", DuplicateTab, "File", "Copy this project into a new tab", [], [];
     CloseTab: "Close Tab", CloseTab, "File", "Close this project tab", ["Ctrl+F4"], ["Ctrl+F4"];
@@ -143,6 +157,8 @@ actions! {
     Settings: "Settings", Settings, "App", "Theme, size, units, device", [], [];
     Notes: "Notes", Notes, "App", "Project notes", ["Ctrl+Alt+N"], ["Ctrl+Alt+N"];
     Help: "Help", Help, "App", "How to use LaserCraft: drawing, sketching, layers, burning, devices", ["F1"], ["F1"];
+    CheckUpdates: "Check for Updates", Import, "App", "Look on LaserCraft's GitHub page for a newer version", [], [];
+    GitHubPage: "LaserCraft on GitHub", Open, "App", "Open LaserCraft's page in your web browser", [], [];
     WelcomeTour: "Welcome Tour", Tour, "App", "A short guided tour of the window (also in Settings)", [], [];
     Exit: "Exit", Exit, "File", "Close LaserCraft", ["Ctrl+Q"], ["Ctrl+Q"];
 }

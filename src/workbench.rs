@@ -83,6 +83,7 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Do(Action::ToolNodes),
             Do(Action::ToolTrim),
             Do(Action::ToolTabs),
+            Do(Action::ToolStartPoint),
             Do(Action::ToolText),
             Do(Action::ToolMeasure),
             Line,
@@ -156,15 +157,35 @@ pub const MENUS: &[(&str, &[Item])] = &[
         ],
     ),
     (
+        "Artboards",
+        &[
+            Do(Action::NewBoard),
+            Do(Action::DuplicateBoard),
+            Do(Action::AddBoards),
+            Line,
+            Do(Action::NextBoard),
+            Do(Action::PreviousBoard),
+            Do(Action::TidyBoards),
+            Line,
+            Do(Action::DeleteBoard),
+        ],
+    ),
+    (
         "Laser Tools",
         &[
             Do(Action::LaserConnect),
             Do(Action::LaserHome),
             Do(Action::LaserFrame),
+            Do(Action::LaserFrameShape),
+            Do(Action::LaserGoOrigin),
+            Do(Action::ToolPosition),
             Line,
             Do(Action::LaserStart),
             Do(Action::LaserPause),
             Do(Action::LaserStop),
+            Line,
+            Do(Action::LaserSend),
+            Do(Action::LaserFiles),
             Line,
             Do(Action::Camera),
             Do(Action::Rotary),
@@ -180,7 +201,7 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Line,
             Do(Action::Preview),
             Do(Action::PreviewPlay),
-            Sub("Zoom", &[Do(Action::ZoomPage), Do(Action::ZoomSelection), Do(Action::ZoomIn), Do(Action::ZoomOut), Do(Action::ToolPan)]),
+            Sub("Zoom", &[Do(Action::ZoomPage), Do(Action::ZoomBoards), Do(Action::ZoomSelection), Do(Action::ZoomIn), Do(Action::ZoomOut), Do(Action::ToolPan)]),
             Do(Action::ToggleFilled),
             Do(Action::ToggleGrid),
             Do(Action::InvertBed),
@@ -191,7 +212,7 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Panels,
         ],
     ),
-    ("Help", &[Do(Action::Help), Do(Action::WelcomeTour), Do(Action::CommandSearch)]),
+    ("Help", &[Do(Action::Help), Do(Action::WelcomeTour), Do(Action::CommandSearch), Line, Do(Action::CheckUpdates), Do(Action::GitHubPage)]),
 ];
 
 /// The main toolbar: file, clipboard, view and settings, then arranging. `None` is a gap with a line.
@@ -737,7 +758,7 @@ pub fn palette(ui: &mut Ui, app: &mut App) {
     });
 }
 
-pub fn status_bar(ui: &mut Ui, app: &mut App) {
+pub fn status_bar(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     let col = theme::colors(ui.visuals().dark_mode);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
@@ -760,12 +781,19 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
             let u = app.settings.units;
             if let Some(w) = app.canvas.hover_world {
                 // counted from the laser's zero (Settings → Laser → Origin)
-                let w = crate::gcode::Axes::of(&app.settings.device, false).to_laser(w);
+                let w = crate::gcode::Axes::of(&app.settings.device, false).to_laser(w + app.to_bed());
                 ui.label(RichText::new(format!("X {:>8.2}  Y {:>8.2} {}", w.x * u.factor(), w.y * u.factor(), u.suffix())).monospace().color(col.weak));
             }
             // what's left of the row: a running job, or a hint for the tool
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let now = ui.input(|i| i.time);
+                // a second Stop, for when another panel is open
+                if app.job_started.is_some() || app.work.sending.is_some() {
+                    let b = egui::Button::new(RichText::new("Stop").strong().color(egui::Color32::WHITE)).fill(theme::STOP);
+                    if ui.add_enabled(app.enabled(Action::LaserStop), b).on_hover_text(app.tooltip(Action::LaserStop)).clicked() {
+                        run.push(Action::LaserStop);
+                    }
+                }
                 if let Some((_, elapsed, remaining, frac)) = crate::app::job_timing(app, now) {
                     ui.label(RichText::new(format!("Burning {:.0}% · {} elapsed · about {} left", frac * 100.0, fmt_time(elapsed), fmt_time(remaining))).color(ACCENT));
                 }

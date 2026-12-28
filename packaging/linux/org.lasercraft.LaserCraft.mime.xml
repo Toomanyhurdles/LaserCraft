@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- LaserCraft's own project files (.burn): a zip holding lasercraft.json, the pictures and a thumbnail.
+<!-- LaserCraft's own project files (.lcab, and .burn before version 0.3): a zip holding lasercraft.json, the pictures and a thumbnail.
      Installed to /usr/share/mime/packages/ (the packages run update-mime-database through their triggers). -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-lasercraft-project">
     <comment>LaserCraft project</comment>
     <sub-class-of type="application/zip"/>
+    <glob pattern="*.lcab"/>
     <glob pattern="*.burn" weight="60"/>
     <icon name="org.lasercraft.LaserCraft"/>
     <generic-icon name="application-x-generic"/>

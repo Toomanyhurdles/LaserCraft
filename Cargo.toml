@@ -1,6 +1,6 @@
 [package]
 name = "lasercraft"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "LaserCraft: an open-source laser design and control app (LightBurn-compatible projects)"
 readme = "README.md"
@@ -88,7 +88,7 @@ resources = []
 # LaserCraft's own project files open in LaserCraft (Windows installers, macOS app; the .deb also gets the
 # MIME type from packaging/linux/org.lasercraft.LaserCraft.mime.xml)
 [[package.metadata.packager.file-associations]]
-extensions = ["burn"]
+extensions = ["lcab", "burn"]
 mime-type = "application/x-lasercraft-project"
 description = "LaserCraft project"
 name = "LaserCraft project"

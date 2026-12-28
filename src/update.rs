@@ -6,6 +6,9 @@
 use serde_json::Value;
 
 pub const REPO: &str = "Toomanyhurdles/LaserCraft";
+/// LaserCraft's own page on GitHub, and its list of downloads.
+pub const HOME: &str = "https://github.com/Toomanyhurdles/LaserCraft";
+pub const RELEASES: &str = "https://github.com/Toomanyhurdles/LaserCraft/releases";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,7 +177,7 @@ pub fn parse_release(v: &Value) -> Result<Release, String> {
         .unwrap_or_default();
     Ok(Release {
         tag,
-        page: v.get("html_url").and_then(|t| t.as_str()).unwrap_or("https://github.com/Toomanyhurdles/LaserCraft/releases").to_string(),
+        page: v.get("html_url").and_then(|t| t.as_str()).unwrap_or(RELEASES).to_string(),
         notes: v.get("body").and_then(|t| t.as_str()).unwrap_or("").to_string(),
         assets,
     })
@@ -220,6 +223,8 @@ pub enum State {
     Idle,
     Checking,
     UpToDate(String),
+    /// LaserCraft's page has no published version yet.
+    NoRelease,
     Available { release: Release, asset: Option<Asset> },
     Downloading { asset: Asset, done: u64 },
     Downloaded(std::path::PathBuf),
@@ -244,21 +249,26 @@ pub mod net {
         *state.lock().unwrap() = State::Checking;
         std::thread::spawn(move || {
             let r = (|| {
-                let mut resp = agent()
+                let answer = agent()
                     .get(format!("https://api.github.com/repos/{REPO}/releases/latest"))
                     .header("User-Agent", format!("LaserCraft/{CURRENT}"))
                     .header("Accept", "application/vnd.github+json")
-                    .call()
-                    .map_err(|e| format!("couldn't reach GitHub ({e})"))?;
+                    .call();
+                let mut resp = match answer {
+                    // the page is there, but nothing has been published on it
+                    Err(ureq::Error::StatusCode(404)) => return Ok(None),
+                    a => a.map_err(|e| format!("couldn't reach GitHub ({e})"))?,
+                };
                 let v: Value = resp.body_mut().read_json().map_err(|e| format!("unexpected answer from GitHub ({e})"))?;
-                parse_release(&v)
+                parse_release(&v).map(Some)
             })();
             let s = match r {
-                Ok(rel) if is_newer(&rel.tag, CURRENT) => {
+                Ok(None) => State::NoRelease,
+                Ok(Some(rel)) if is_newer(&rel.tag, CURRENT) => {
                     let asset = pick_asset(&rel, detect(), std::env::consts::ARCH).cloned();
                     State::Available { release: rel, asset }
                 }
-                Ok(rel) => State::UpToDate(rel.tag),
+                Ok(Some(rel)) => State::UpToDate(rel.tag),
                 Err(e) => State::Failed(e),
             };
             *state.lock().unwrap() = s;

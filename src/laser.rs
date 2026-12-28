@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read, Write};
 #[cfg(not(target_arch = "wasm32"))]
-use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,12 @@ pub enum Cmd {
     /// Real-time byte: '!' feed hold, '~' resume, '?' status, 0x18 reset.
     Realtime(u8),
     ClearQueue,
+    /// Connect to a Ruida (its own conversation: `crate::ruida`).
+    #[cfg(not(target_arch = "wasm32"))]
+    ConnectRuida(crate::ruida::Via),
+    /// Something for the connected Ruida to do.
+    #[cfg(not(target_arch = "wasm32"))]
+    Ruida(crate::ruida::Do),
 }
 
 #[derive(Clone, Debug)]
@@ -27,6 +33,8 @@ pub enum Event {
     /// `machine`: the position is the machine's own (MPos), not relative to a moved origin (WPos).
     Status { state: String, x: f64, y: f64, machine: bool },
     Progress { sent: usize, total: usize },
+    /// News from a Ruida.
+    Ruida(crate::ruida::Note),
 }
 
 pub struct Laser {
@@ -56,6 +64,10 @@ pub struct Laser {
     pub origin: Option<(f64, f64)>,
     /// `pos` is a bed position (true), or (after "Set origin here") a distance from the work origin.
     pub machine_pos: bool,
+    /// The connected laser is a Ruida.
+    pub ruida: bool,
+    /// News from a Ruida the app hasn't dealt with yet.
+    pub notes: VecDeque<crate::ruida::Note>,
 }
 
 impl Default for Laser {
@@ -75,7 +87,7 @@ impl Laser {
         };
         #[cfg(target_arch = "wasm32")]
         crate::laser_web::start();
-        Laser { connected: false, state: "Not connected".into(), pos: (0.0, 0.0), console: VecDeque::new(), progress: (0, 0), homed: false, home_warned: false, origin: Some((0.0, 0.0)), machine_pos: true, reported: (0.0, 0.0), axes: Default::default(), g92: false, #[cfg(not(target_arch = "wasm32"))] tx, #[cfg(not(target_arch = "wasm32"))] rx }
+        Laser { connected: false, state: "Not connected".into(), pos: (0.0, 0.0), console: VecDeque::new(), progress: (0, 0), homed: false, home_warned: false, origin: Some((0.0, 0.0)), machine_pos: true, reported: (0.0, 0.0), axes: Default::default(), g92: false, ruida: false, notes: VecDeque::new(), #[cfg(not(target_arch = "wasm32"))] tx, #[cfg(not(target_arch = "wasm32"))] rx }
     }
 
     pub fn send(&self, c: Cmd) {
@@ -121,6 +133,7 @@ impl Laser {
             }
             Event::Disconnected(why) => {
                 self.connected = false;
+                self.ruida = false;
                 self.state = "Not connected".into();
                 self.log(why);
             }
@@ -136,6 +149,16 @@ impl Laser {
                 self.machine_pos = bed;
             }
             Event::Progress { sent, total } => self.progress = (sent, total),
+            Event::Ruida(n) => {
+                if n == crate::ruida::Note::Ready {
+                    // (a Ruida homes by itself when it's switched on, so its positions are right)
+                    (self.ruida, self.homed) = (true, true);
+                }
+                if let crate::ruida::Note::Problem(p) = &n {
+                    self.log(p.clone());
+                }
+                self.notes.push_back(n);
+            }
         }
     }
 
@@ -144,6 +167,14 @@ impl Laser {
         return serialport::available_ports().map(|v| v.into_iter().map(|p| p.port_name).collect()).unwrap_or_default();
         #[cfg(target_arch = "wasm32")]
         Vec::new()
+    }
+
+    /// The port that looks like a Ruida's USB cable: the FTDI adapter inside the controller.
+    pub fn ruida_port() -> Option<String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        return serialport::available_ports().ok()?.into_iter().find(|p| matches!(&p.port_type, serialport::SerialPortType::UsbPort(u) if u.vid == 0x0403)).map(|p| p.port_name);
+        #[cfg(target_arch = "wasm32")]
+        None
     }
 }
 
@@ -234,10 +265,15 @@ fn worker(rx: Receiver<Cmd>, tx: Sender<Event>) {
     let mut send = |e: Event| {
         let _ = tx.send(e);
     };
+    let mut next: Option<Cmd> = None;
     loop {
         // commands
         loop {
-            let msg = if port.is_some() { rx.try_recv() } else { rx.recv_timeout(Duration::from_millis(200)).map_err(|_| TryRecvError::Empty) };
+            let msg = if let Some(c) = next.take() { Ok(c) } else if port.is_some() { rx.try_recv() } else { rx.recv_timeout(Duration::from_millis(200)).map_err(|e| match e {
+                // (nobody left to work for: stop, rather than asking again and again)
+                RecvTimeoutError::Disconnected => TryRecvError::Disconnected,
+                RecvTimeoutError::Timeout => TryRecvError::Empty,
+            }) };
             match msg {
                 Ok(Cmd::Connect { port: name, baud }) => match serialport::new(&name, baud).timeout(Duration::from_millis(20)).open() {
                     Ok(mut p) => {
@@ -265,6 +301,13 @@ fn worker(rx: Receiver<Cmd>, tx: Sender<Event>) {
                     }
                 }
                 Ok(Cmd::ClearQueue) => link.clear(),
+                Ok(Cmd::ConnectRuida(via)) => {
+                    port = None;
+                    link.clear();
+                    // it has this thread until it's disconnected
+                    next = crate::ruida::serve(via, &rx, &mut send);
+                }
+                Ok(Cmd::Ruida(_)) => {}
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }

@@ -116,6 +116,8 @@ pub enum Tool {
     MirrorLine,
     Tabs,
     Warp,
+    Position,
+    StartPoint,
 }
 
 impl Tool {
@@ -142,6 +144,8 @@ impl Tool {
             Tool::MirrorLine => Action::ToolMirrorLine,
             Tool::Tabs => Action::ToolTabs,
             Tool::Warp => Action::ToolWarp,
+            Tool::Position => Action::ToolPosition,
+            Tool::StartPoint => Action::ToolStartPoint,
         }
     }
     pub fn hint(self) -> &'static str {
@@ -153,6 +157,8 @@ impl Tool {
             Tool::MirrorLine => "Click a straight edge or construction line to mirror the selection about it",
             Tool::Warp => "Choose a warp above, drag the handles to shape it, then Apply · Esc or another tool cancels",
             Tool::Tabs => "Click on an outline to add a tab · click a tab to remove it · set the tab width in the layer's settings",
+            Tool::Position => "Click on the bed: the laser head goes there, with the laser off",
+            Tool::StartPoint => "Click a corner or point of a closed shape: the laser starts cutting it there",
             Tool::Rect => "Drag to draw · Shift = square · Ctrl = from center",
             Tool::Ellipse => "Drag to draw · Shift = circle · Ctrl = from center",
             Tool::Polygon => "Drag to draw · Ctrl = from center · set sides in Properties",
@@ -176,6 +182,7 @@ impl Tool {
 pub enum SideTab {
     // the upper group
     Layers,
+    Boards,
     Move,
     Console,
     Properties,
@@ -187,11 +194,12 @@ pub enum SideTab {
 }
 
 impl SideTab {
-    pub const UPPER: [SideTab; 5] = [SideTab::Layers, SideTab::Move, SideTab::Console, SideTab::Properties, SideTab::Shapes];
+    pub const UPPER: [SideTab; 6] = [SideTab::Layers, SideTab::Boards, SideTab::Move, SideTab::Console, SideTab::Properties, SideTab::Shapes];
     pub const LOWER: [SideTab; 3] = [SideTab::Laser, SideTab::Materials, SideTab::Camera];
     pub fn label(self) -> &'static str {
         match self {
             SideTab::Layers => "Cuts / Layers",
+            SideTab::Boards => "Artboards",
             SideTab::Move => "Move",
             SideTab::Console => "Console",
             SideTab::Properties => "Properties",
@@ -317,6 +325,13 @@ pub struct App {
     // dialog flags
     pub win_shortcuts: bool,
     pub win_settings: bool,
+    pub win_update: bool,
+    /// The job in the laser: progress, stored files (see lasers.rs).
+    pub work: crate::lasers::Work,
+    pub win_files: bool,
+    /// The artboard being renamed in the panel or on its label (its id), and the text so far.
+    pub board_rename: Option<(u64, String)>,
+
     pub win_trace: bool,
     pub win_mcp: bool,
     pub win_notes: bool,
@@ -357,7 +372,7 @@ pub struct App {
     /// Grid array spacing measured center to center (else padding between edges), as in LightBurn's dialog.
     pub array_c2c: bool,
     /// A job being sent to a network laser (Ruida): its result when done.
-    pub net_job: Option<std::sync::Arc<std::sync::Mutex<Option<Result<String, String>>>>>,
+
     /// The array being edited (index into doc.arrays), while its dialog is open.
     pub array_edit: Option<usize>,
     /// The welcome card was dismissed with "Start with an empty design" (until the next new project).
@@ -471,13 +486,14 @@ pub enum Pick {
     Lbdev = 5,
     Shortcuts = 6,
     Materials = 7,
+    Boards = 8,
 }
 
 impl Pick {
     /// (used when the browser hands a picked file over)
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn from_u8(v: u8) -> Option<Pick> {
-        [Pick::Open, Pick::Import, Pick::VarText, Pick::CameraPhoto, Pick::Lbdev, Pick::Shortcuts, Pick::Materials].into_iter().find(|p| *p as u8 == v)
+        [Pick::Open, Pick::Import, Pick::VarText, Pick::CameraPhoto, Pick::Lbdev, Pick::Shortcuts, Pick::Materials, Pick::Boards].into_iter().find(|p| *p as u8 == v)
     }
 }
 
@@ -529,6 +545,11 @@ impl App {
             shortcut_filter: String::new(),
             win_shortcuts: false,
             win_settings: false,
+            win_update: false,
+            work: Default::default(),
+            win_files: false,
+            board_rename: None,
+
             win_trace: false,
             win_mcp: false,
             win_notes: false,
@@ -561,7 +582,6 @@ impl App {
             win_circular: false,
             win_curve: false,
             array_c2c: false,
-            net_job: None,
             array_edit: None,
             welcome_off: false,
             tour: None,
@@ -757,6 +777,21 @@ impl App {
         self.sel.iter().fold(BBox::EMPTY, |b, i| b.union(&self.shape_box(*i)))
     }
 
+    /// Open a web page in the user's browser.
+    pub fn open_web(&mut self, url: &str, now: f64) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(e) = crate::update::net::open(url) {
+            self.error(format!("Couldn't open the browser: {e}"), now);
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = now;
+            if let Some(w) = web_sys::window() {
+                let _ = w.open_with_url_and_target(url, "_blank");
+            }
+        }
+    }
+
     /// Bring one of the docked panels to the front (and the docks back, if they were hidden).
     pub fn open_panel(&mut self, t: SideTab) {
         self.show_right = true;
@@ -786,20 +821,14 @@ impl App {
         if a == Action::ExportGcode { self.job_file_label() } else { a.label() }
     }
 
-    /// Can LaserCraft talk to this laser while it works (pause, stop, home, move the head)? Ruida lasers only
-    /// take whole jobs so far.
+    /// Can LaserCraft talk to this laser while it works (pause, stop, home, move the head)?
     pub fn live_control(&self) -> bool {
-        self.settings.device.controller.family() != gcode::Family::Dsp
-    }
-
-    /// The shapes a job is limited to: the selection with Cut Selected Graphics on, else everything.
-    pub fn job_only(&self) -> Option<&[usize]> {
-        self.cut_selected.then_some(self.sel.as_slice())
+        self.settings.device.controller.family() != gcode::Family::Dsp || self.is_ruida()
     }
 
     /// The job as designed (for the preview), at its place on the bed.
     pub fn design_job(&self) -> gcode::Job {
-        gcode::build_job(&self.doc, &self.settings.device, self.job_only())
+        gcode::build_job(&self.burn_doc(), &self.settings.device, None)
     }
 
     pub fn title(&self) -> String {
@@ -843,10 +872,13 @@ impl App {
             // galvo: no homing, pause or job file; Stop always reaches the board
             Action::LaserHome | Action::LaserPause | Action::ExportGcode if self.settings.device.controller == gcode::Controller::EzCad2 => false,
             Action::LaserStop if self.settings.device.controller == gcode::Controller::EzCad2 => cfg!(usb_lasers),
-            // a Ruida only takes whole jobs so far: these would do nothing (its own control panel works)
+            // lasers LaserCraft can't talk to while they work: these would do nothing
             Action::LaserConnect | Action::LaserHome | Action::LaserPause | Action::LaserStop | Action::LaserFrame if !self.live_control() => false,
             Action::LaserHome | Action::LaserPause | Action::LaserStop => self.laser.connected,
-            Action::LaserStart | Action::LaserFrame | Action::Preview | Action::ExportGcode | Action::PreviewPlay => !self.doc.shapes.is_empty() && !(self.cut_selected && self.sel.is_empty()),
+            Action::LaserFrameShape | Action::LaserGoOrigin | Action::ToolPosition if !self.can_move() => false,
+            Action::LaserSend | Action::LaserFiles if !self.is_ruida() => false,
+            Action::LaserStart | Action::LaserFrame | Action::LaserFrameShape | Action::LaserSend | Action::Preview | Action::ExportGcode | Action::PreviewPlay => !self.nothing_to_burn(),
+            Action::DeleteBoard => self.doc.boards.len() > 1,
             Action::NodeSmooth | Action::NodeCorner | Action::NodeLine | Action::NodeCurve | Action::NodeInsert | Action::NodeBreak => self.tool == Tool::Nodes && !self.canvas.nodes.is_empty(),
             Action::SelectionToPath | Action::ClearSelection => self.image_sel.is_some(),
             Action::CircularArray => has_sel,
@@ -1161,11 +1193,30 @@ impl App {
         }
     }
 
+    /// Choose files to add, each as an artboard.
+    pub fn pick_boards(&mut self, now: f64) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let files = crate::platform::FileDialog::new().add_filter("Projects, drawings and pictures", &["lcab", "burn", "lbrn2", "lbrn", "svg", "dxf", "pdf", "png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff"]).pick_files().unwrap_or_default();
+            let mut read = Vec::new();
+            for p in files {
+                match std::fs::read(&p) {
+                    Ok(b) => read.push((p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), b)),
+                    Err(e) => self.error(format!("Could not read {}: {e}", p.display()), now),
+                }
+            }
+            self.add_files_as_boards(read, now);
+        }
+        #[cfg(target_arch = "wasm32")]
+        self.pick_file(Pick::Boards, "", &["lcab", "burn", "lbrn2", "lbrn", "svg", "dxf", "pdf", "png", "jpg", "jpeg"], now);
+    }
+
     /// A file arrived (picked, dropped or loaded in the browser).
     pub fn picked(&mut self, purpose: Pick, name: &str, bytes: Vec<u8>, path: Option<PathBuf>, now: f64) {
         match purpose {
             Pick::Open => self.open_bytes(name, bytes, path, now),
             Pick::Import => self.import_bytes(name, bytes, now),
+            Pick::Boards => self.add_files_as_boards(vec![(name.to_string(), bytes)], now),
             Pick::Lbdev => self.import_lbdev(&String::from_utf8_lossy(&bytes), now),
             Pick::Materials => match crate::materials::Library::from_json(&String::from_utf8_lossy(&bytes)) {
                 Ok(l) => {
@@ -1219,7 +1270,7 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         {
             let _ = (label, exts);
-            let mime = if name.ends_with(".lbrn2") { "application/xml" } else if name.ends_with(".burn") { crate::burn::MIME } else { "application/octet-stream" };
+            let mime = if name.ends_with(".lbrn2") { "application/xml" } else if (name.ends_with(".lcab") || name.ends_with(".burn")) { crate::burn::MIME } else { "application/octet-stream" };
             crate::platform::download(name, bytes, mime).map(|_| None).map_err(Some)
         }
     }
@@ -1241,10 +1292,10 @@ impl App {
     pub fn machine_job_at(&self, place: &gcode::Placement) -> gcode::Job {
         let dev = &self.settings.device;
         if !self.rotary_on() {
-            return gcode::build_job_placed(&self.doc, dev, self.job_only(), place);
+            return gcode::build_job_placed(&self.burn_doc(), dev, None, place);
         }
-        let d = crate::rotary::machine_doc(&self.doc, &dev.rotary, dev.height);
-        let mut job = gcode::build_job_placed(&d, dev, self.job_only(), place);
+        let d = crate::rotary::machine_doc(&self.burn_doc(), &dev.rotary, dev.height);
+        let mut job = gcode::build_job_placed(&d, dev, None, place);
         if dev.rotary.axis == crate::rotary::RotaryAxis::A && dev.controller.family() == gcode::Family::GCode {
             job.gcode = crate::rotary::y_to_a(&job.gcode);
         }
@@ -1320,7 +1371,7 @@ impl App {
         let dev = &self.settings.device;
         let js = self.settings.job_start;
         let mut p = gcode::Placement::absolute(dev);
-        if dev.controller.family() != gcode::Family::GCode {
+        if dev.controller.family() != gcode::Family::GCode && !self.is_ruida() {
             return Ok(p);
         }
         p.anchor = js.anchor;
@@ -1383,7 +1434,7 @@ impl App {
     /// Send a placed job's (or its frame's) G-code. When the bed position isn't known (Current position on a
     /// laser that wasn't homed) the edges can't be checked: LaserCraft checks the job is no bigger than the
     /// work area, and says so.
-    fn send_placed(&mut self, lines: Vec<String>, job: &gcode::Job, place: &gcode::Placement, now: f64) -> bool {
+    pub(crate) fn send_placed(&mut self, lines: Vec<String>, job: &gcode::Job, place: &gcode::Placement, now: f64) -> bool {
         if place.bed.is_some() {
             return self.send_gcode(lines, now);
         }
@@ -1441,6 +1492,15 @@ impl App {
         gcode::Axes::of(d, self.rotary_on() && d.rotary.axis == crate::rotary::RotaryAxis::Y)
     }
 
+    /// How the laser's reported position turns into a place on the bed.
+    pub fn position_axes(&self) -> gcode::Axes {
+        if self.is_ruida() {
+            crate::ruida::axes(&self.settings.device)
+        } else {
+            self.gcode_axes()
+        }
+    }
+
     /// The axes for what's sent to the connected laser now: after "Set origin here" it counts from there.
     fn live_axes(&self) -> gcode::Axes {
         let a = self.gcode_axes();
@@ -1469,7 +1529,7 @@ impl App {
 
     /// Before Frame or Start: if the laser hasn't been homed since connecting, positions may be wrong. Once
     /// per connection (many diode lasers have no home switches, so it's a warning, not a stop).
-    fn warn_if_not_homed(&mut self, now: f64) {
+    pub(crate) fn warn_if_not_homed(&mut self, now: f64) {
         if self.laser.state.starts_with("Alarm") {
             self.error("The laser reports an alarm (often: not homed yet). Press Home, or unlock it ($X) in the console, before framing or burning.", now);
         } else if !self.laser.homed && !self.laser.home_warned {
@@ -1505,11 +1565,11 @@ impl App {
             self.picked(Pick::VarText, name, bytes, path, now);
             return;
         }
-        if ext != "lbrn2" && ext != "lbrn" && ext != "burn" && ext != "xml" {
+        if ext != "lbrn2" && ext != "lbrn" && ext != "lcab" && ext != "burn" && ext != "xml" {
             self.import_bytes(name, bytes, now);
             return;
         }
-        // LaserCraft's own .burn (a zip), or a LightBurn project (XML)
+        // LaserCraft's own (a zip), or a LightBurn project (XML)
         let loaded = if crate::burn::looks_like(&bytes) { crate::burn::load(&bytes).map(|l| crate::lbrn::Loaded { doc: l.doc, warnings: l.warnings, kept: l.kept }) } else { crate::lbrn::load_str(&String::from_utf8_lossy(&bytes)) };
         match loaded {
             Ok(l) => {
@@ -1569,7 +1629,8 @@ impl App {
             return;
         }
         if ext == "ezd" {
-            match crate::ezd::import(&bytes, self.settings.device.width, self.settings.device.height) {
+            let board = self.board_rect();
+            match crate::ezd::import(&bytes, board.width(), board.height()) {
                 Ok(imp) => {
                     self.checkpoint();
                     let start = self.doc.shapes.len();
@@ -1599,8 +1660,9 @@ impl App {
                     }
                     let n = imp.shapes.len();
                     self.doc.shapes.extend(imp.shapes);
-                    self.doc.sync_cuts();
                     self.sel = (start..self.doc.shapes.len()).collect();
+                    self.doc.shift(&self.sel, board.min);
+                    self.doc.sync_cuts();
                     self.warnings.extend(imp.notes);
                     self.touch();
                     self.toast(format!("Imported {n} shape(s) from EZCad2, with its pens as layers"), now);
@@ -1609,12 +1671,24 @@ impl App {
             }
             return;
         }
-        if ext == "lbrn2" || ext == "lbrn" || ext == "burn" {
-            // merge another project (LightBurn's, or LaserCraft's own .burn)
+        if ext == "lbrn2" || ext == "lbrn" || ext == "lcab" || ext == "burn" {
+            // merge another project (LightBurn's, or LaserCraft's own)
             let loaded = if crate::burn::looks_like(&bytes) { crate::burn::load(&bytes).map(|l| crate::lbrn::Loaded { doc: l.doc, warnings: l.warnings, kept: l.kept }) } else { crate::lbrn::load_str(&String::from_utf8_lossy(&bytes)) };
             match loaded {
-                Ok(l) => {
+                // several artboards come in as artboards
+                Ok(l) if l.doc.boards.len() > 1 => {
                     self.checkpoint();
+                    let n = self.doc.take_boards(l.doc, "", (self.settings.device.width, self.settings.device.height));
+                    self.doc.sync_cuts();
+                    self.touch();
+                    self.zoom_to_fit_all();
+                    self.toast(format!("Added {n} artboards."), now);
+                }
+                Ok(mut l) => {
+                    self.checkpoint();
+                    let from = l.doc.active().map(|b| b.at).unwrap_or_default();
+                    let all: Vec<usize> = (0..l.doc.shapes.len()).collect();
+                    l.doc.shift(&all, self.board_rect().min - from);
                     let start = self.doc.shapes.len();
                     for c in l.doc.cuts {
                         if self.doc.cut(c.index).is_none() {
@@ -1641,12 +1715,13 @@ impl App {
                     // 254 DPI by default (0.1 mm per pixel), shrunk to fit the bed
                     let mut w = bd.width as f64 * 0.1;
                     let mut h = bd.height as f64 * 0.1;
-                    let maxw = self.settings.device.width * 0.8;
-                    let maxh = self.settings.device.height * 0.8;
+                    let board = self.board_rect();
+                    let maxw = board.width() * 0.8;
+                    let maxh = board.height() * 0.8;
                     let k = (maxw / w).min(maxh / h).min(1.0);
                     w *= k;
                     h *= k;
-                    let c = at.unwrap_or(p2(self.settings.device.width / 2.0, self.settings.device.height / 2.0));
+                    let c = at.unwrap_or(board.center());
                     let layer = self.image_layer();
                     let s = Shape::new(ShapeKind::Bitmap { w, h, data: bd, adjust: ImageAdjust::default() }, Xform::translate(c.x, c.y), layer);
                     self.doc.shapes.push(s);
@@ -1673,44 +1748,56 @@ impl App {
         self.current_layer
     }
 
-    /// Does this project save as a LightBurn file (it was opened from one) rather than LaserCraft's own .burn?
+    /// Does this project save as a LightBurn file (it was opened from one) rather than LaserCraft's own .lcab?
     pub fn saves_as_lbrn(&self) -> bool {
         match self.path.as_ref().and_then(|p| p.extension()).map(|e| e.to_string_lossy().to_ascii_lowercase()) {
-            Some(e) if e == "burn" => false,
+            Some(e) if e == "lcab" || e == "burn" => false,
             Some(e) if e == "lbrn2" || e == "lbrn" => true,
             _ => self.doc.from_lbrn,
         }
     }
 
-    /// The project's file contents in a format: LaserCraft's own .burn, or a LightBurn .lbrn2.
+    /// The project's file contents in a format: LaserCraft's own (.lcab), or a LightBurn .lbrn2.
     pub fn project_bytes(&mut self, burn: bool) -> Result<Vec<u8>, String> {
         self.doc.sync_cuts();
         if burn {
             crate::burn::save(&self.doc, &self.kept)
+        } else if self.doc.boards.len() > 1 {
+            // a LightBurn file holds one sheet: the selected artboard
+            let one = self.doc.just_board(self.doc.board, None, P2::default() - self.board_rect().min);
+            Ok(crate::lbrn::save_string(&one, &[]).into_bytes())
         } else {
+            let d = P2::default() - self.board_rect().min;
+            if d.len() > 1e-9 {
+                // (the only artboard was moved: LightBurn's sheet starts at 0, 0)
+                let mut moved = self.doc.clone();
+                let all: Vec<usize> = (0..moved.shapes.len()).collect();
+                moved.shift(&all, d);
+                return Ok(crate::lbrn::save_string(&moved, &self.kept).into_bytes());
+            }
             Ok(crate::lbrn::save_string(&self.doc, &self.kept).into_bytes())
         }
     }
 
-    /// After saving as .lbrn2: say what couldn't go in it, or (once) that .burn keeps everything.
+    /// After saving as .lbrn2: say what couldn't go in it, or (once) that .lcab keeps everything.
     fn after_lbrn_save(&mut self, now: f64) {
         let n = crate::burn::newer_fields(&self.doc);
         if n > 0 {
-            self.error(format!("{n} detail(s) from a newer LaserCraft can't go in a .lbrn2 file and weren't saved there. Save As LaserCraft project (.burn) to keep them."), now);
+            self.error(format!("{n} detail(s) from a newer LaserCraft can't go in a .lbrn2 file and weren't saved there. Save As LaserCraft project (.lcab) to keep them."), now);
         } else if !self.settings.burn_hint_shown {
             self.settings.burn_hint_shown = true;
             self.save_settings(now);
-            self.toast("Saved as a LightBurn project. Tip: Save As LaserCraft project (.burn) keeps everything, with pictures as real files.", now);
+            self.toast("Saved as a LightBurn project. Tip: Save As LaserCraft project (.lcab) keeps everything, and can hold many artboards.", now);
         }
     }
 
-    /// Save to `p`; the extension says the format (.burn, or .lbrn2; none: LaserCraft's .burn).
+    /// Save to `p`; the extension says the format (.lcab, or .lbrn2; none: LaserCraft's .lcab).
     pub fn save_to(&mut self, p: PathBuf, now: f64) {
         let mut p = p;
         if p.extension().is_none() {
-            p.set_extension(if self.saves_as_lbrn() { "lbrn2" } else { "burn" });
+            p.set_extension(if self.saves_as_lbrn() { "lbrn2" } else { "lcab" });
         }
-        let burn = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("burn"));
+        let burn = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lcab") || e.eq_ignore_ascii_case("burn"));
         if !burn && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lbrn")) {
             // LaserCraft writes the newer LightBurn format
             p.set_extension("lbrn2");
@@ -1723,6 +1810,11 @@ impl App {
             }
         };
         match std::fs::write(&p, bytes) {
+            Ok(_) if !burn && self.doc.boards.len() > 1 => {
+                // only one artboard went out: the project itself still has to be saved
+                let name = self.job_name();
+                self.toast(format!("Saved the artboard \u{201c}{name}\u{201d} as a LightBurn file. A LightBurn file holds one artboard: save the project as .lcab to keep them all."), now);
+            }
             Ok(_) => {
                 self.settings.add_recent(&p.to_string_lossy());
                 self.save_settings(now);
@@ -1738,13 +1830,14 @@ impl App {
         }
     }
 
-    /// Save As: LaserCraft's own .burn, or a LightBurn .lbrn2 (offered first for projects that came from one).
+    /// Save As: LaserCraft's own .lcab, or a LightBurn .lbrn2 (offered first for projects that came from one and
+    /// still have one artboard).
     pub fn save_as(&mut self, now: f64) {
-        let lbrn_first = self.saves_as_lbrn();
+        let lbrn_first = self.saves_as_lbrn() && self.doc.boards.len() < 2;
         let stem = self.doc.title.clone().or_else(|| self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string())).unwrap_or_else(|| "project".into());
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let (burn_f, lbrn_f) = (("LaserCraft project (keeps everything)", ["burn"]), ("LightBurn project", ["lbrn2"]));
+            let (burn_f, lbrn_f) = (("LaserCraft project, with all artboards", ["lcab"]), (if self.doc.boards.len() > 1 { "LightBurn project, only the selected artboard" } else { "LightBurn project" }, ["lbrn2"]));
             let (first, second) = if lbrn_first { (lbrn_f, burn_f) } else { (burn_f, lbrn_f) };
             let name = format!("{stem}.{}", first.1[0]);
             let Some(p) = crate::platform::FileDialog::new().add_filter(first.0, &first.1).add_filter(second.0, &second.1).set_file_name(&name).save_file() else { return };
@@ -1754,7 +1847,7 @@ impl App {
         {
             // the browser downloads it, in the project's own format
             let burn = !lbrn_first;
-            let name = format!("{stem}.{}", if burn { "burn" } else { "lbrn2" });
+            let name = format!("{stem}.{}", if burn { "lcab" } else { "lbrn2" });
             match self.project_bytes(burn) {
                 Ok(bytes) => {
                     let mime = if burn { crate::burn::MIME } else { "application/xml" };
@@ -1775,10 +1868,7 @@ impl App {
     }
 
     pub fn zoom_to_fit_all(&mut self) {
-        let mut b = self.doc.bbox();
-        let bed = BBox { min: p2(0.0, 0.0), max: p2(self.settings.device.width, self.settings.device.height) };
-        b = b.union(&bed);
-        self.canvas.pending_fit = Some(b);
+        self.canvas.pending_fit = Some(self.doc.extent().union(&self.board_rect()));
     }
 
     // ------------------------------------------------------------ commands
@@ -1796,29 +1886,37 @@ impl App {
                 }
                 self.new_doc();
             }
-            Action::Open => self.pick_file(Pick::Open, "Projects (.burn, .lbrn2), drawings, device profiles, EZCad2", &["burn", "lbrn2", "lbrn", "svg", "dxf", "pdf", "lbdev", "ezd"], now),
-            Action::Import => self.pick_file(Pick::Import, "SVG, DXF, PDF, images, projects, EZCad2", &["svg", "dxf", "pdf", "png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff", "burn", "lbrn2", "lbrn", "ezd"], now),
-            // a .burn or .lbrn2 file it came from is saved again in its format; otherwise Save As asks
+            Action::Open => self.pick_file(Pick::Open, "Projects (.lcab, .lbrn2), drawings, device profiles, EZCad2", &["lcab", "burn", "lbrn2", "lbrn", "svg", "dxf", "pdf", "lbdev", "ezd"], now),
+            Action::Import => self.pick_file(Pick::Import, "SVG, DXF, PDF, images, projects, EZCad2", &["svg", "dxf", "pdf", "png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff", "lcab", "burn", "lbrn2", "lbrn", "ezd"], now),
+            // a .lcab or .lbrn2 file it came from is saved again in its format; otherwise Save As asks (also for
+            // several artboards in a LightBurn file, which can only hold one)
             Action::Save => match self.path.clone() {
-                Some(p) if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("burn") || e.eq_ignore_ascii_case("lbrn2")) => self.save_to(p, now),
+                Some(p) if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lcab") || (e.eq_ignore_ascii_case("lbrn2") && self.doc.boards.len() < 2)) => self.save_to(p, now),
                 _ => self.run(Action::SaveAs, ctx),
             },
             Action::SaveAs => self.save_as(now),
             Action::ExportGcode => {
                 // a G-code file is placed as Start from says (Current position: from wherever the head is
                 // when the file runs)
-                let job = match self.job_placement(true) {
-                    Ok(p) => self.machine_job_at(&p),
-                    Err(_) => self.machine_job(),
+                let ruida = self.is_ruida();
+                let mut rd = Vec::new();
+                let job = if ruida {
+                    let Some((job, bytes)) = self.rd_bytes(now) else { return };
+                    rd = bytes;
+                    job
+                } else {
+                    match self.job_placement(true) {
+                        Ok(p) => self.machine_job_at(&p),
+                        Err(_) => self.machine_job(),
+                    }
                 };
                 let name = self.gcode_file_name(job.seconds);
-                let ruida = self.settings.device.controller == gcode::Controller::Ruida;
                 let k40 = self.settings.device.controller == gcode::Controller::K40Nano;
                 // Ruida: the scrambled .rd job file, for a USB stick or RDWorks; K40: an .egv file
                 let (label, exts, name, bytes): (&str, &[&str], String, Vec<u8>) = if k40 {
                     ("K40 job (EGV)", &["egv"], name.replace(".gcode", ".egv"), crate::k40::egv_file(&crate::k40::job_egv(&job, &self.settings.device)))
                 } else if ruida {
-                    ("Ruida job", &["rd"], name.replace(".gcode", ".rd"), crate::ruida::rd_file(&job, &self.settings.device))
+                    ("Ruida job", &["rd"], name.replace(".gcode", ".rd"), rd)
                 } else {
                     ("G-code", &["gcode", "gc", "nc"], name, gcode::to_laser_gcode(&job.gcode, &self.gcode_axes()).into_bytes())
                 };
@@ -1837,13 +1935,17 @@ impl App {
             }
             Action::Undo => {
                 if let Some((d, s)) = self.undo.pop() {
+                    let (was, done) = (self.active_board_id(), self.done_boards());
                     self.redo.push((std::mem::replace(&mut self.doc, d), std::mem::replace(&mut self.sel, s)));
+                    self.after_undo(was, done);
                     self.touch();
                 }
             }
             Action::Redo => {
                 if let Some((d, s)) = self.redo.pop() {
+                    let (was, done) = (self.active_board_id(), self.done_boards());
                     self.undo.push((std::mem::replace(&mut self.doc, d), std::mem::replace(&mut self.sel, s)));
+                    self.after_undo(was, done);
                     self.touch();
                 }
             }
@@ -1901,7 +2003,8 @@ impl App {
                 self.doc.sync_cuts();
             }
             Action::SelectAll => {
-                self.sel = (0..self.doc.shapes.len()).collect();
+                // everything on the selected artboard
+                self.sel = if self.doc.boards.len() > 1 { self.doc.on_board(self.doc.board) } else { (0..self.doc.shapes.len()).collect() };
             }
             Action::ToolSelect => {
                 if self.tool == Tool::Select && !self.canvas.busy() {
@@ -1985,7 +2088,7 @@ impl App {
             }
             Action::PageCenter => {
                 self.checkpoint();
-                let c = p2(self.settings.device.width / 2.0, self.settings.device.height / 2.0);
+                let c = self.board_rect().center();
                 ops::move_to(&mut self.doc, &sel, c);
             }
             Action::PushFront => {
@@ -1999,8 +2102,25 @@ impl App {
             Action::ZoomIn => self.canvas.zoom_step = Some(1.25),
             Action::ZoomOut => self.canvas.zoom_step = Some(0.8),
             Action::ZoomPage => {
-                let d = &self.settings.device;
-                self.canvas.pending_fit = Some(BBox { min: p2(0.0, 0.0), max: p2(d.width, d.height) });
+                self.canvas.pending_fit = Some(self.board_rect());
+            }
+            Action::ZoomBoards => self.zoom_to_fit_all(),
+            Action::NewBoard => self.new_board(),
+            Action::DuplicateBoard => self.duplicate_board(self.doc.board),
+            Action::DeleteBoard => self.delete_board(self.doc.board, now),
+            Action::AddBoards => self.pick_boards(now),
+            Action::TidyBoards => {
+                self.checkpoint();
+                self.doc.tidy_boards();
+                self.touch();
+                self.zoom_to_fit_all();
+            }
+            Action::NextBoard | Action::PreviousBoard => {
+                let n = self.doc.boards.len();
+                if n > 1 {
+                    let k = if a == Action::NextBoard { 1 } else { n - 1 };
+                    self.show_board((self.doc.board + k) % n);
+                }
             }
             Action::ZoomSelection => {
                 let b = ops::selection_bbox(&self.doc, &sel);
@@ -2059,50 +2179,24 @@ impl App {
                     }
                 }
             }
-            Action::LaserConnect => {
-                self.open_panel(SideTab::Laser);
-                if self.laser.connected {
-                    self.laser.send(Cmd::Disconnect);
-                } else if self.settings.device.port.is_empty() && !cfg!(target_arch = "wasm32") {
-                    // in the browser there are no port names to choose from: the driver has the port already
-                    self.ports = Laser::ports();
-                    self.toast("Choose the laser's port in the Laser panel, then press Connect.", now);
-                } else {
-                    self.laser.send(Cmd::Connect { port: self.settings.device.port.clone(), baud: self.settings.device.baud });
-                }
+            Action::LaserConnect => self.connect_laser(now),
+            Action::LaserGoOrigin => self.go_to(self.origin_point(), now),
+            Action::LaserFrameShape => self.frame(true, now),
+            Action::LaserSend => self.ruida_store(now),
+            Action::LaserFiles => {
+                self.win_files = true;
+                self.read_files(now);
             }
+            Action::LaserHome if self.is_ruida() => self.ruida_home(),
+            Action::LaserPause if self.is_ruida() => self.ruida_pause(now),
+            Action::LaserStop if self.is_ruida() => self.ruida_stop(now),
+            Action::LaserStart if self.is_ruida() => self.ruida_start(now),
             // (K40 and galvo lasers have their own Home and Frame further down)
             Action::LaserHome if !self.settings.device.controller.is_usb_laser() => {
                 self.laser.send(Cmd::Send(vec!["$H".into()]));
                 self.laser.homed = true;
             }
-            Action::LaserFrame if !self.settings.device.controller.is_usb_laser() => {
-                if !self.laser.connected {
-                    self.toast("Connect to a laser first (Laser panel).", now);
-                    return;
-                }
-                // frame exactly what Start would burn (shapes off the bed, hidden layers and construction lines
-                // are left out; with a rotary, where the rotary will actually move; placed as Start from says)
-                let place = match self.job_placement(false) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        self.error(e, now);
-                        return;
-                    }
-                };
-                let job = self.machine_job_at(&place);
-                let Some(mut lines) = gcode::frame_gcode(&job, self.settings.device.rapid_speed) else {
-                    self.job = Some(job);
-                    self.error("Nothing to frame: no layer with Burn switched on has shapes inside the bed.", now);
-                    return;
-                };
-                if self.rotary_on() && self.settings.device.rotary.axis == crate::rotary::RotaryAxis::A {
-                    lines = lines.iter().map(|l| crate::rotary::y_to_a(l).trim_end().to_string()).collect();
-                }
-                self.warn_if_not_homed(now);
-                self.send_placed(lines, &job, &place, now);
-                self.job = Some(job);
-            }
+            Action::LaserFrame if !self.settings.device.controller.is_usb_laser() => self.frame(false, now),
             #[cfg(not(usb_lasers))]
             Action::LaserStart | Action::LaserFrame | Action::LaserHome | Action::LaserStop if matches!(self.settings.device.controller, gcode::Controller::EzCad2 | gcode::Controller::K40Nano) => {
                 let why = if cfg!(target_arch = "wasm32") { "in the browser" } else { "on this system yet" };
@@ -2214,19 +2308,6 @@ impl App {
             }
             // galvo Home (switched off: a galvo has nothing to home)
             Action::LaserHome | Action::LaserFrame => {}
-            Action::LaserStart if self.settings.device.controller == gcode::Controller::Ruida => {
-                let job = self.machine_job();
-                if self.settings.device.ip.trim().is_empty() {
-                    self.job = Some(job);
-                    self.preview_on = true;
-                    self.error("Enter the Ruida controller's IP address in the Laser panel, or use Save RD File and carry the file over on a USB stick.", now);
-                    return;
-                }
-                self.net_job = Some(crate::ruida::send(&job, &self.settings.device, &self.settings.device.ip));
-                self.toast(format!("Sending the job to {} …", self.settings.device.ip), now);
-                self.job = Some(job);
-                self.advance_variable_text(now);
-            }
             Action::LaserStart => {
                 let place = if self.laser.connected { self.job_placement(false) } else { Ok(gcode::Placement::absolute(&self.settings.device)) };
                 let place = match place {
@@ -2259,6 +2340,7 @@ impl App {
                     return;
                 }
                 self.toast(format!("Job started — about {}", fmt_time(job.seconds)), now);
+                self.work.board = self.active_board_id();
                 self.job_started = Some(now);
                 self.job_estimate = job.seconds;
                 self.job_finished_after = None;
@@ -2271,6 +2353,7 @@ impl App {
                 self.laser.send(Cmd::Realtime(if paused { b'~' } else { b'!' }));
             }
             Action::LaserStop => {
+                self.work.board = None;
                 self.job_started = None;
                 self.laser.progress = (0, 0);
                 self.laser.send(Cmd::Realtime(b'!'));
@@ -2282,6 +2365,8 @@ impl App {
             Action::ToolStar => self.set_tool(Tool::Star),
             Action::ToolTrim => self.set_tool(Tool::Trim),
             Action::ToolTabs => self.set_tool(Tool::Tabs),
+            Action::ToolPosition => self.set_tool(Tool::Position),
+            Action::ToolStartPoint => self.set_tool(Tool::StartPoint),
             Action::ToolWarp => {
                 if self.sel.is_empty() {
                     self.error("Select the shapes to warp first.", now);
@@ -2396,6 +2481,12 @@ impl App {
             Action::Settings => self.win_settings = true,
             Action::Notes => self.win_notes = !self.win_notes,
             Action::Help => self.win_help = !self.win_help,
+            Action::CheckUpdates => {
+                self.win_update = true;
+                #[cfg(not(target_arch = "wasm32"))]
+                crate::update::net::check(self.update.clone());
+            }
+            Action::GitHubPage => self.open_web(crate::update::HOME, now),
             Action::VariableText => self.win_vartext = !self.win_vartext,
             Action::Camera => self.open_panel(SideTab::Camera),
             Action::Rotary => self.win_rotary = !self.win_rotary,
@@ -2561,7 +2652,7 @@ impl App {
 
     /// Pasted SVG (from a drawing program, a browser, or LaserCraft itself), centered on the mouse.
     pub fn paste_svg(&mut self, text: &str, now: f64) {
-        let at = self.canvas.pointer_world.unwrap_or(p2(self.settings.device.width / 2.0, self.settings.device.height / 2.0));
+        let at = self.canvas.pointer_world.unwrap_or(self.board_rect().center());
         self.add_svg(text.as_bytes(), Some(at), "Pasted", now);
     }
 
@@ -2569,7 +2660,7 @@ impl App {
     /// images. Centered on `at`, or else where they sit on the SVG's page (the page's top-left at the bed's
     /// top-left), moved to the middle of the bed if that would leave them off it.
     pub fn add_svg(&mut self, data: &[u8], at: Option<P2>, what: &str, now: f64) {
-        match crate::svg::import(data, self.settings.device.height) {
+        match crate::svg::import(data, self.board_rect().height()) {
             Ok(imp) => self.add_imported(imp, at, &format!("{what} SVG"), now),
             Err(e) => self.error(e, now),
         }
@@ -2577,7 +2668,7 @@ impl App {
 
     /// Import page `page` of a PDF.
     pub fn import_pdf_page(&mut self, data: &[u8], page: usize, now: f64) {
-        match crate::pdf::import(data, page, self.settings.device.height) {
+        match crate::pdf::import(data, page, self.board_rect().height()) {
             Ok(imp) => self.add_imported(imp, None, "Imported PDF", now),
             Err(e) => self.error(e, now),
         }
@@ -2587,21 +2678,15 @@ impl App {
     /// they name), pictures as images. Centered on `at`, or else where the drawing put them, moved to the
     /// middle of the bed if that would leave them off it.
     pub fn add_imported(&mut self, imp: crate::svg::Imported, at: Option<P2>, what: &str, now: f64) {
-        let bed_h = self.settings.device.height;
-        let mut shapes: Vec<Shape> = Vec::new();
-        for (pd, rgb) in imp.paths {
-            shapes.push(Shape::new(ShapeKind::Path(pd), Xform::IDENTITY, crate::svg::nearest_layer(rgb)));
-        }
-        for (pd, layer) in imp.on_layers {
-            shapes.push(Shape::new(ShapeKind::Path(pd), Xform::IDENTITY, layer));
-        }
         let image_layer = self.image_layer();
         let n_images = imp.images.len();
-        for (bd, w, h, x) in imp.images {
-            shapes.push(Shape::new(ShapeKind::Bitmap { w, h, data: bd, adjust: ImageAdjust::default() }, x, image_layer));
+        let (skipped_text, notes) = (imp.skipped_text, imp.notes.clone());
+        let bed = self.board_rect();
+        let mut shapes = crate::boards::shapes_of(imp, image_layer);
+        for s in &mut shapes {
+            s.xform = s.xform.then(Xform::translate(bed.min.x, bed.min.y));
         }
         let b = shapes.iter().fold(BBox::EMPTY, |b, s| b.union(&s.bbox()));
-        let bed = BBox { min: p2(0.0, 0.0), max: p2(self.settings.device.width, bed_h) };
         let target = at.or_else(|| (!bed.contains_box(&b)).then(|| bed.center()));
         if let Some(t) = target {
             let d = t - b.center();
@@ -2620,10 +2705,10 @@ impl App {
         self.sel = (start..self.doc.shapes.len()).collect();
         self.touch();
         let mut msg = format!("{what}: {n} shape(s), on the layers nearest their colors");
-        if imp.skipped_text > 0 {
-            msg.push_str(&format!(". {} text item(s) left out: convert text to outlines in the program that made it first", imp.skipped_text));
+        if skipped_text > 0 {
+            msg.push_str(&format!(". {} text item(s) left out: convert text to outlines in the program that made it first", skipped_text));
         }
-        for note in &imp.notes {
+        for note in &notes {
             let mut c = note.chars();
             let first: String = c.next().map(|f| f.to_uppercase().collect()).unwrap_or_default();
             msg.push_str(&format!(". {first}{}", c.as_str()));
@@ -2676,20 +2761,28 @@ impl App {
             return;
         }
         self.doc.sync_cuts();
-        let shapes = crate::export::gather(&self.doc, &self.sel, &o);
+        // the selected artboard, unless only the selection goes out
+        let one;
+        let doc = if !o.selection && self.doc.boards.len() > 1 {
+            one = self.doc.just_board(self.doc.board, None, P2::default());
+            &one
+        } else {
+            &self.doc
+        };
+        let shapes = crate::export::gather(doc, &self.sel, &o);
         if shapes.is_empty() {
             self.error(if o.selection { "Nothing selected to export." } else { "Nothing to export (only layers that don't burn? Tick \u{201c}Include layers that don't burn\u{201d})." }, now);
             return;
         }
-        let bed = BBox { min: p2(0.0, 0.0), max: p2(self.settings.device.width, self.settings.device.height) };
-        let (bytes, note) = match crate::export::bytes(&self.doc, &shapes, bed, &o) {
+        let bed = self.board_rect();
+        let (bytes, note) = match crate::export::bytes(doc, &shapes, bed, &o) {
             Ok(r) => r,
             Err(e) => {
                 self.error(e, now);
                 return;
             }
         };
-        let stem = self.doc.title.clone().or_else(|| self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string())).unwrap_or_else(|| "design".into());
+        let stem = self.job_name();
         let name = format!("{stem}.{}", o.format.ext());
         match self.save_file(&format!("{} file", o.format.label()), &[o.format.ext()], &name, &bytes) {
             Ok(_) => {
@@ -2714,7 +2807,7 @@ impl App {
     /// Pasted plain text becomes a Text shape at the mouse (LightBurn's "Paste Text").
     pub fn paste_text(&mut self, text: &str) {
         let text: String = text.trim().chars().take(2000).collect();
-        let at = self.canvas.pointer_world.unwrap_or(p2(self.settings.device.width / 2.0, self.settings.device.height / 2.0));
+        let at = self.canvas.pointer_world.unwrap_or(self.board_rect().center());
         let layer = self.current_layer_for_vectors();
         self.add_shape(Shape::new(ShapeKind::Text { text, font: self.new_font.clone(), height: self.new_text_height, style: self.new_text_style.clone(), backup: None }, Xform::translate(at.x, at.y), layer));
         self.open_panel(SideTab::Properties);
@@ -2919,6 +3012,11 @@ pub fn job_timing(app: &App, now: f64) -> Option<(f64, f64, f64, f64)> {
     let start = app.job_started?;
     let (sent, total) = app.laser.progress;
     let elapsed = (now - start).max(0.0);
+    if app.laser.ruida {
+        // a Ruida doesn't say how far it is: go by the clock
+        let est = app.job_estimate;
+        return Some((est, elapsed, (est - elapsed).max(0.0), if est > 0.0 { (elapsed / est).min(0.99) } else { 0.0 }));
+    }
     let frac = if total > 0 { (sent as f64 / total as f64).clamp(0.0, 1.0) } else { 0.0 };
     // early on trust the estimate; once the job is under way, trust its real pace
     let by_pace = if frac > 0.0 { elapsed / frac - elapsed } else { f64::INFINITY };
