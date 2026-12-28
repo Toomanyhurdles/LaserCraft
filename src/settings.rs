@@ -136,9 +136,6 @@ pub struct Settings {
     pub grid_step: f64,
     pub show_grid: bool,
     pub filled_view: bool,
-    pub ribbon_labels: bool,
-    /// Two rows of small buttons per group (CAD-style) instead of one row of large ones.
-    pub ribbon_compact: bool,
     /// Which point of the selection the X / Y boxes in Properties show and set: [0 left, 1 center, 2 right;
     /// 0 bottom, 1 middle, 2 top]. Bottom-left by default, the bed's origin corner.
     pub anchor: [u8; 2],
@@ -167,8 +164,6 @@ pub struct Settings {
     pub selection_cad_style: bool,
     /// Layer settings applied to layers of new projects.
     pub layer_defaults: Vec<crate::model::CutSetting>,
-    /// Commands pinned to the quick-access bar (action ids, in order).
-    pub pinned: Vec<String>,
     pub ai: AiConfig,
 }
 
@@ -230,7 +225,7 @@ impl Default for AiConfig {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            theme: Theme::Dark,
+            theme: Theme::Light,
             ui_scale: 1.0,
             units: Units::Mm,
             keymap: Keymap::default(),
@@ -242,8 +237,6 @@ impl Default for Settings {
             grid_step: 10.0,
             show_grid: true,
             filled_view: false,
-            ribbon_labels: true,
-            ribbon_compact: true,
             anchor: [0, 0],
             show_welcome: true,
             autosave: true,
@@ -258,7 +251,6 @@ impl Default for Settings {
             colony_count: 0,
             selection_cad_style: true,
             layer_defaults: Vec::new(),
-            pinned: ["Save", "Undo", "Redo", "ToolSelect", "ToolLine", "ToolRect", "ToolEllipse", "ToolText", "TraceImage", "Preview", "LaserStart"].iter().map(|s| s.to_string()).collect(),
             ai: AiConfig::default(),
         }
     }
@@ -323,8 +315,6 @@ impl Settings {
             "grid_step": self.grid_step,
             "show_grid": self.show_grid,
             "filled_view": self.filled_view,
-            "ribbon_labels": self.ribbon_labels,
-            "ribbon_compact": self.ribbon_compact,
             "anchor": self.anchor,
             "show_welcome": self.show_welcome,
             "autosave": self.autosave,
@@ -339,7 +329,6 @@ impl Settings {
             "colony_count": self.colony_count,
             "selection_cad_style": self.selection_cad_style,
             "layer_defaults": self.layer_defaults_xml(),
-            "pinned": self.pinned,
             "ai": { "provider": self.ai.provider.id(), "api_key": self.ai.api_key, "anthropic_model": self.ai.anthropic_model, "openai_base_url": self.ai.openai_base_url, "openai_model": self.ai.openai_model },
         })
     }
@@ -359,8 +348,8 @@ impl Settings {
         let f = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_f64());
         let b = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_bool());
         let t = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(|x| x.to_string());
-        if t(v, "theme").as_deref() == Some("light") {
-            s.theme = Theme::Light;
+        if t(v, "theme").as_deref() == Some("dark") {
+            s.theme = Theme::Dark;
         }
         s.ui_scale = f(v, "ui_scale").unwrap_or(1.0).clamp(0.6, 3.0) as f32;
         if t(v, "units").as_deref() == Some("in") {
@@ -411,8 +400,6 @@ impl Settings {
         s.grid_step = f(v, "grid_step").unwrap_or(s.grid_step);
         s.show_grid = b(v, "show_grid").unwrap_or(s.show_grid);
         s.filled_view = b(v, "filled_view").unwrap_or(s.filled_view);
-        s.ribbon_labels = b(v, "ribbon_labels").unwrap_or(true);
-        s.ribbon_compact = b(v, "ribbon_compact").unwrap_or(s.ribbon_compact);
         if let Some(a) = v.get("anchor").and_then(|a| serde_json::from_value::<[u8; 2]>(a.clone()).ok()) {
             s.anchor = [a[0].min(2), a[1].min(2)];
         }
@@ -439,9 +426,6 @@ impl Settings {
             if let Ok(root) = crate::xml::parse(x) {
                 s.layer_defaults = root.children.iter().filter(|c| c.name.starts_with("CutSetting")).map(crate::lbrn::parse_cut).collect();
             }
-        }
-        if let Some(p) = v.get("pinned").and_then(|p| p.as_array()) {
-            s.pinned = p.iter().filter_map(|x| x.as_str().map(|x| x.to_string())).collect();
         }
         if let Some(a) = v.get("ai") {
             s.ai.provider = AiProvider::from_id(&t(a, "provider").unwrap_or_default());

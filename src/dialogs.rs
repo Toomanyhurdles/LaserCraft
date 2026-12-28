@@ -23,7 +23,6 @@ pub fn all(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
     barcode(ctx, app);
     crate::help::window(ctx, app);
     vartext(ctx, app);
-    camera(ctx, app);
     rotary(ctx, app);
     nest(ctx, app);
     recover(ctx, app);
@@ -249,7 +248,7 @@ fn shortcuts(ctx: &Context, app: &mut App) {
                     }
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::hover());
-                        crate::icons::paint(ui.painter(), r, a.icon(), &crate::ribbon::pal(ui, false, true));
+                        crate::icons::paint(ui.painter(), r, a.icon(), &crate::toolbar::pal(ui, false, true));
                         ui.label(a.label());
                     });
                     let capturing = app.capture_for == Some(a);
@@ -327,10 +326,10 @@ fn settings(ctx: &Context, app: &mut App) {
         ui.separator();
         ui.label(RichText::new("Look and feel").strong());
         egui::Grid::new("s1").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
-            ui.label("Theme");
+            ui.label("Display");
             ui.horizontal(|ui| {
-                retheme |= ui.selectable_value(&mut app.settings.theme, Theme::Dark, "Dark").changed();
                 retheme |= ui.selectable_value(&mut app.settings.theme, Theme::Light, "Light").changed();
+                retheme |= ui.selectable_value(&mut app.settings.theme, Theme::Dark, "Dark").changed();
             });
             ui.end_row();
             ui.label("Size");
@@ -340,19 +339,13 @@ fn settings(ctx: &Context, app: &mut App) {
                 }
             });
             ui.end_row();
-            ui.label("Ribbon labels");
-            save |= ui.checkbox(&mut app.settings.ribbon_labels, "Show text under icons").changed();
-            ui.end_row();
             ui.label("Title bar");
-            if ui.checkbox(&mut app.settings.system_title_bar, "Use the system title bar").on_hover_text("Off: the window buttons sit on LaserCraft's tab row, saving space. On: the usual title bar (if the window misbehaves without it).").changed() {
+            if ui.checkbox(&mut app.settings.system_title_bar, "Use the system title bar").on_hover_text("Off: the window buttons sit beside LaserCraft's menus, saving space. On: the usual title bar (if the window misbehaves without it).").changed() {
                 save = true;
                 if !cfg!(target_os = "macos") {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(app.settings.system_title_bar));
                 }
             }
-            ui.end_row();
-            ui.label("Ribbon layout");
-            save |= ui.checkbox(&mut app.settings.ribbon_compact, "Compact: two rows of small buttons (CAD-style)").changed();
             ui.end_row();
             ui.label("Units");
             ui.horizontal(|ui| {
@@ -575,7 +568,7 @@ fn settings(ctx: &Context, app: &mut App) {
         save |= ui.checkbox(&mut o.inner_first, "Cut inner shapes first").changed();
         save |= ui.checkbox(&mut o.best_direction, "Choose best direction (open lines from either end)").changed();
         save |= ui.checkbox(&mut o.best_start, "Choose best starting point (closed shapes)").changed();
-        ui.label(RichText::new("Layers are cut in the order of the Layers list; within a layer the options above apply.").size(11.0).weak());
+        ui.label(RichText::new("Layers are cut in the order of the Cuts / Layers list; within a layer the options above apply.").size(11.0).weak());
         ui.separator();
         ui.label(RichText::new("AI outlines").strong());
         save |= ai_settings_ui(ui, app);
@@ -955,7 +948,7 @@ fn search(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
                 let sel = k == app.search_index;
                 let resp = ui.horizontal(|ui| {
                     let (rr, _) = ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::hover());
-                    crate::icons::paint(ui.painter(), rr, a.icon(), &crate::ribbon::pal(ui, sel, app.enabled(*a)));
+                    crate::icons::paint(ui.painter(), rr, a.icon(), &crate::toolbar::pal(ui, sel, app.enabled(*a)));
                     let r = ui.selectable_label(sel, format!("{}   ·  {}", a.label(), a.group()));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(RichText::new(app.settings.keymap.label(*a)).monospace().color(col.weak));
@@ -1814,18 +1807,15 @@ fn vartext(ctx: &Context, app: &mut App) {
 }
 
 /// Camera: choose a source, show it on the bed, and line it up with four points.
-fn camera(ctx: &Context, app: &mut App) {
-    if !app.win_camera {
-        return;
-    }
+pub fn camera_panel(ui: &mut egui::Ui, app: &mut App) {
+    let ctx = &ui.ctx().clone();
     let u = app.settings.units;
-    let mut open = true;
     let mut save = false;
     let mut start: Option<String> = None;
     let mut photo = false;
     let now = ctx.input(|i| i.time);
     let (bw, bh) = (app.settings.device.width, app.settings.device.height);
-    egui::Window::new("Camera").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(580.0).show(ctx, |ui| {
+    {
         ui.horizontal_wrapped(|ui| {
             ui.label("Source");
             #[cfg(not(target_arch = "wasm32"))]
@@ -1842,7 +1832,7 @@ fn camera(ctx: &Context, app: &mut App) {
         #[cfg(not(target_arch = "wasm32"))]
         ui.horizontal(|ui| {
             ui.label("Network camera");
-            ui.add(egui::TextEdit::singleline(&mut app.settings.camera.url).hint_text("http://192.168.1.50/snapshot.jpg").desired_width(280.0))
+            ui.add(egui::TextEdit::singleline(&mut app.settings.camera.url).hint_text("http://192.168.1.50/snapshot.jpg").desired_width(150.0))
                 .on_hover_text("The address of a still picture (JPEG) from an IP camera or a phone camera app");
             if ui.button("Connect").clicked() && !app.settings.camera.url.trim().is_empty() {
                 start = Some(format!("url:{}", app.settings.camera.url.trim()));
@@ -1940,7 +1930,7 @@ fn camera(ctx: &Context, app: &mut App) {
                 }
             });
         }
-    });
+    }
     if photo {
         app.pick_file(crate::app::Pick::CameraPhoto, "Photo of the bed", &["jpg", "jpeg", "png", "bmp", "webp"], now);
     }
@@ -1957,10 +1947,6 @@ fn camera(ctx: &Context, app: &mut App) {
     let _ = start;
     if save {
         app.save_settings(now);
-    }
-    if !open {
-        app.win_camera = false;
-        app.camera_pick = None;
     }
 }
 

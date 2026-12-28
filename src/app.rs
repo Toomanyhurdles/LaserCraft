@@ -33,7 +33,7 @@ impl ArcMode {
     }
 }
 
-/// Options shown in the bar under the ribbon for the current tool.
+/// Options shown in the bar under the toolbars for the current tool.
 #[derive(Clone, Debug)]
 pub struct ToolOpts {
     pub rect_radius: f64,
@@ -171,37 +171,45 @@ impl Tool {
     }
 }
 
+/// The panels docked on the right, in two groups one above the other (like LightBurn's default layout).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RibbonTab {
-    Home,
-    Sketch,
-    Modify,
-    Arrange,
-    Image,
+pub enum SideTab {
+    // the upper group
+    Layers,
+    Move,
+    Console,
+    Properties,
+    Shapes,
+    // the lower group
     Laser,
-    View,
+    Materials,
+    Camera,
 }
 
-impl RibbonTab {
-    pub const ALL: [RibbonTab; 7] = [RibbonTab::Home, RibbonTab::Sketch, RibbonTab::Modify, RibbonTab::Arrange, RibbonTab::Image, RibbonTab::Laser, RibbonTab::View];
+impl SideTab {
+    pub const UPPER: [SideTab; 5] = [SideTab::Layers, SideTab::Move, SideTab::Console, SideTab::Properties, SideTab::Shapes];
+    pub const LOWER: [SideTab; 3] = [SideTab::Laser, SideTab::Materials, SideTab::Camera];
     pub fn label(self) -> &'static str {
         match self {
-            RibbonTab::Home => "Home",
-            RibbonTab::Sketch => "Sketch",
-            RibbonTab::Modify => "Modify",
-            RibbonTab::Arrange => "Arrange",
-            RibbonTab::Image => "Image",
-            RibbonTab::Laser => "Laser",
-            RibbonTab::View => "View",
+            SideTab::Layers => "Cuts / Layers",
+            SideTab::Move => "Move",
+            SideTab::Console => "Console",
+            SideTab::Properties => "Properties",
+            SideTab::Shapes => "Shapes",
+            SideTab::Laser => "Laser",
+            SideTab::Materials => "Materials",
+            SideTab::Camera => "Camera",
         }
     }
 }
 
+/// The switches at the left of the status bar: what dragging on the bed may do to the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SideTab {
-    Layers,
-    Properties,
-    Laser,
+pub struct Allow {
+    pub moving: bool,
+    pub size: bool,
+    pub rotate: bool,
+    pub shear: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -268,8 +276,21 @@ pub struct App {
     pub view: View,
     pub tool: Tool,
     pub current_layer: usize,
-    pub ribbon_tab: RibbonTab,
-    pub side_tab: SideTab,
+    /// The panels showing in the upper and lower group on the right.
+    pub top_tab: SideTab,
+    pub low_tab: SideTab,
+    pub allow: Allow,
+    /// Send only the selected shapes to the laser (LightBurn's Cut Selected Graphics), and the selection the
+    /// current job was made for.
+    pub cut_selected: bool,
+    pub job_sel: Vec<usize>,
+    /// The layer settings window, and settings copied from a layer.
+    pub win_cut: bool,
+    pub cut_clip: Option<CutSetting>,
+    /// Font and height for new text (the text bar, with no text selected).
+    pub new_font: String,
+    pub new_text_height: f64,
+    pub new_text_style: TextStyle,
     pub clipboard: Vec<Shape>,
     pub toasts: Vec<Toast>,
     pub laser: Laser,
@@ -290,7 +311,6 @@ pub struct App {
     pub trace: TraceState,
     pub mcp: McpState,
     pub screenshot: Option<Screenshot>,
-    pub show_left: bool,
     pub show_right: bool,
     pub capture_for: Option<Action>,
     pub shortcut_filter: String,
@@ -362,7 +382,6 @@ pub struct App {
     pub offset_preview: Vec<Vec<P2>>,
     pub offset_opts: crate::ops::OffsetOpts,
     pub win_vartext: bool,
-    pub win_camera: bool,
     /// A job or command being sent to a K40 over USB.
     #[cfg(usb_lasers)]
     pub usb_job: Option<crate::k40::usb::Running>,
@@ -410,7 +429,6 @@ pub struct App {
     pub tile_size: crate::colony::TileSize,
     /// The material library, its window (and whether it lists only this laser's), and a material being saved.
     pub materials: crate::materials::Library,
-    pub win_materials: bool,
     pub materials_this_laser: bool,
     /// The library was changed and not saved yet (saved once a drag or typing ends).
     pub materials_dirty: bool,
@@ -479,8 +497,16 @@ impl App {
             view: View { center: p2(d.width / 2.0, d.height / 2.0), zoom: 1.5, fitted: false },
             tool: Tool::Select,
             current_layer: 0,
-            ribbon_tab: RibbonTab::Home,
-            side_tab: SideTab::Layers,
+            top_tab: SideTab::Layers,
+            low_tab: SideTab::Laser,
+            allow: Allow { moving: true, size: true, rotate: true, shear: true },
+            cut_selected: false,
+            job_sel: Vec::new(),
+            win_cut: false,
+            cut_clip: None,
+            new_font: crate::fonts::DEFAULT_FONT.into(),
+            new_text_height: 10.0,
+            new_text_style: TextStyle::default(),
             clipboard: Vec::new(),
             toasts: Vec::new(),
             laser: Laser::new(),
@@ -498,7 +524,6 @@ impl App {
             trace: TraceState { target: None, params: TraceParams::default(), preview: Vec::new(), preview_for: None, delete_image: false, layer: 0, thumb: None, preview_px: Vec::new(), thumb_size: (0, 0), show_original: false },
             mcp: McpState::Idle,
             screenshot: None,
-            show_left: true,
             show_right: true,
             capture_for: None,
             shortcut_filter: String::new(),
@@ -555,7 +580,6 @@ impl App {
             offset_preview: Vec::new(),
             offset_opts: Default::default(),
             win_vartext: false,
-            win_camera: false,
             #[cfg(usb_lasers)]
             usb_job: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -588,7 +612,6 @@ impl App {
             tile_date: crate::colony::today(),
             tile_size: Default::default(),
             materials: crate::materials::Library::load(),
-            win_materials: false,
             materials_this_laser: true,
             materials_dirty: false,
             save_material: None,
@@ -734,6 +757,51 @@ impl App {
         self.sel.iter().fold(BBox::EMPTY, |b, i| b.union(&self.shape_box(*i)))
     }
 
+    /// Bring one of the docked panels to the front (and the docks back, if they were hidden).
+    pub fn open_panel(&mut self, t: SideTab) {
+        self.show_right = true;
+        if SideTab::LOWER.contains(&t) {
+            self.low_tab = t;
+        } else {
+            self.top_tab = t;
+        }
+    }
+
+    /// Is this docked panel showing?
+    pub fn panel_open(&self, t: SideTab) -> bool {
+        self.show_right && (self.top_tab == t || self.low_tab == t)
+    }
+
+    /// The controller's own name for the job file: G-code, an .rd file for Ruida, .egv for a K40.
+    pub fn job_file_label(&self) -> &'static str {
+        match self.settings.device.controller {
+            gcode::Controller::Ruida => "Save RD File",
+            gcode::Controller::K40Nano => "Save EGV File",
+            _ => "Save G-code",
+        }
+    }
+
+    /// A command's name as shown: the job file's kind depends on the laser.
+    pub fn label(&self, a: Action) -> &'static str {
+        if a == Action::ExportGcode { self.job_file_label() } else { a.label() }
+    }
+
+    /// Can LaserCraft talk to this laser while it works (pause, stop, home, move the head)? Ruida lasers only
+    /// take whole jobs so far.
+    pub fn live_control(&self) -> bool {
+        self.settings.device.controller.family() != gcode::Family::Dsp
+    }
+
+    /// The shapes a job is limited to: the selection with Cut Selected Graphics on, else everything.
+    pub fn job_only(&self) -> Option<&[usize]> {
+        self.cut_selected.then_some(self.sel.as_slice())
+    }
+
+    /// The job as designed (for the preview), at its place on the bed.
+    pub fn design_job(&self) -> gcode::Job {
+        gcode::build_job(&self.doc, &self.settings.device, self.job_only())
+    }
+
     pub fn title(&self) -> String {
         let name = self.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into());
         format!("{}{} — LaserCraft", if self.dirty { "• " } else { "" }, name)
@@ -775,9 +843,10 @@ impl App {
             // galvo: no homing, pause or job file; Stop always reaches the board
             Action::LaserHome | Action::LaserPause | Action::ExportGcode if self.settings.device.controller == gcode::Controller::EzCad2 => false,
             Action::LaserStop if self.settings.device.controller == gcode::Controller::EzCad2 => cfg!(usb_lasers),
+            // a Ruida only takes whole jobs so far: these would do nothing (its own control panel works)
+            Action::LaserConnect | Action::LaserHome | Action::LaserPause | Action::LaserStop | Action::LaserFrame if !self.live_control() => false,
             Action::LaserHome | Action::LaserPause | Action::LaserStop => self.laser.connected,
-            Action::LaserStart | Action::LaserFrame => !self.doc.shapes.is_empty(),
-            Action::Preview | Action::ExportGcode | Action::PreviewPlay => !self.doc.shapes.is_empty(),
+            Action::LaserStart | Action::LaserFrame | Action::Preview | Action::ExportGcode | Action::PreviewPlay => !self.doc.shapes.is_empty() && !(self.cut_selected && self.sel.is_empty()),
             Action::NodeSmooth | Action::NodeCorner | Action::NodeLine | Action::NodeCurve | Action::NodeInsert | Action::NodeBreak => self.tool == Tool::Nodes && !self.canvas.nodes.is_empty(),
             Action::SelectionToPath | Action::ClearSelection => self.image_sel.is_some(),
             Action::CircularArray => has_sel,
@@ -797,6 +866,9 @@ impl App {
             Action::LaserConnect => self.laser.connected,
             Action::PreviewPlay => self.preview_playing,
             Action::InvertBed => self.invert_bed,
+            Action::SidePanels => self.show_right,
+            Action::Camera => self.panel_open(SideTab::Camera),
+            Action::Materials => self.panel_open(SideTab::Materials),
             _ => self.tool.action() == a,
         }
     }
@@ -804,9 +876,9 @@ impl App {
     pub fn tooltip(&self, a: Action) -> String {
         let k = self.settings.keymap.label(a);
         if k.is_empty() {
-            format!("{}\n{}", a.label(), a.tip())
+            format!("{}\n{}", self.label(a), a.tip())
         } else {
-            format!("{}  ({})\n{}", a.label(), k, a.tip())
+            format!("{}  ({})\n{}", self.label(a), k, a.tip())
         }
     }
 
@@ -1169,10 +1241,10 @@ impl App {
     pub fn machine_job_at(&self, place: &gcode::Placement) -> gcode::Job {
         let dev = &self.settings.device;
         if !self.rotary_on() {
-            return gcode::build_job_placed(&self.doc, dev, None, place);
+            return gcode::build_job_placed(&self.doc, dev, self.job_only(), place);
         }
         let d = crate::rotary::machine_doc(&self.doc, &dev.rotary, dev.height);
-        let mut job = gcode::build_job_placed(&d, dev, None, place);
+        let mut job = gcode::build_job_placed(&d, dev, self.job_only(), place);
         if dev.rotary.axis == crate::rotary::RotaryAxis::A && dev.controller.family() == gcode::Family::GCode {
             job.gcode = crate::rotary::y_to_a(&job.gcode);
         }
@@ -1461,7 +1533,7 @@ impl App {
                 self.warnings = l.warnings;
                 self.zoom_to_fit_all();
                 let w = self.warnings.len();
-                self.toast(format!("Opened project with {n} shape{}{}", if n == 1 { "" } else { "s" }, if w > 0 { format!(" ({w} note(s) in the Layers panel)") } else { String::new() }), now);
+                self.toast(format!("Opened project with {n} shape{}{}", if n == 1 { "" } else { "s" }, if w > 0 { format!(" ({w} note(s) under Cuts / Layers)") } else { String::new() }), now);
             }
             Err(e) => self.error(format!("Could not open this project: {e}"), now),
         }
@@ -1581,8 +1653,8 @@ impl App {
                     self.doc.cut_mut(layer).mode = CutMode::Image;
                     self.doc.sync_cuts();
                     self.sel = vec![self.doc.shapes.len() - 1];
-                    self.side_tab = SideTab::Properties;
-                    self.toast("Image added. Use Image → Trace Image to turn it into outlines.", now);
+                    self.open_panel(SideTab::Properties);
+                    self.toast("Image added. Use Tools → Trace Image to turn it into outlines.", now);
                 }
                 None => self.error("That file isn't an image LaserCraft can read (PNG, JPG, BMP, GIF, WebP, TIFF).", now),
             }
@@ -1751,12 +1823,12 @@ impl App {
                     ("G-code", &["gcode", "gc", "nc"], name, gcode::to_laser_gcode(&job.gcode, &self.gcode_axes()).into_bytes())
                 };
                 match self.save_file(label, exts, &name, &bytes) {
-                    Ok(_) => self.toast(format!("G-code saved — about {}", fmt_time(job.seconds)), now),
-                    Err(Some(e)) => self.error(format!("Could not save G-code: {e}"), now),
+                    Ok(_) => self.toast(format!("{} saved — about {}", if ruida { "RD file" } else if k40 { "EGV file" } else { "G-code" }, fmt_time(job.seconds)), now),
+                    Err(Some(e)) => self.error(format!("Could not save the job file: {e}"), now),
                     Err(None) => {}
                 }
                 if self.job.as_ref().map(|j| j.skipped_outside).unwrap_or(0) == 0 && job.skipped_outside > 0 {
-                    self.error(format!("{} shape(s) outside the bed were left out of the G-code.", job.skipped_outside), now);
+                    self.error(format!("{} shape(s) outside the bed were left out of the job file.", job.skipped_outside), now);
                 }
                 self.job = Some(job);
             }
@@ -1947,9 +2019,9 @@ impl App {
             Action::Preview => {
                 self.preview_on = !self.preview_on;
                 if self.preview_on {
-                    self.job = Some(gcode::build_job(&self.doc, &self.settings.device, None));
+                    self.job = Some(self.design_job());
                     self.preview_t = 1.0;
-                    self.side_tab = SideTab::Laser;
+                    self.open_panel(SideTab::Laser);
                 }
             }
             Action::TraceImage => {
@@ -1988,8 +2060,7 @@ impl App {
                 }
             }
             Action::LaserConnect => {
-                self.side_tab = SideTab::Laser;
-                self.show_right = true;
+                self.open_panel(SideTab::Laser);
                 if self.laser.connected {
                     self.laser.send(Cmd::Disconnect);
                 } else if self.settings.device.port.is_empty() && !cfg!(target_arch = "wasm32") {
@@ -2056,7 +2127,7 @@ impl App {
                     self.toast("Stopping what the galvo is doing first; press again in a moment.", now);
                     return;
                 }
-                let job = gcode::build_job(&self.doc, &self.settings.device, None);
+                let job = self.design_job();
                 if job.moves.iter().all(|m| m.power <= 0.0) {
                     self.job = Some(job);
                     self.error("Nothing to mark: no layer with Burn switched on has shapes inside the lens field.", now);
@@ -2148,7 +2219,7 @@ impl App {
                 if self.settings.device.ip.trim().is_empty() {
                     self.job = Some(job);
                     self.preview_on = true;
-                    self.error("Enter the Ruida controller's IP address in Settings → Laser, or use Save G-code to make an .rd file.", now);
+                    self.error("Enter the Ruida controller's IP address in the Laser panel, or use Save RD File and carry the file over on a USB stick.", now);
                     return;
                 }
                 self.net_job = Some(crate::ruida::send(&job, &self.settings.device, &self.settings.device.ip));
@@ -2175,7 +2246,7 @@ impl App {
                 if !self.laser.connected {
                     self.job = Some(job);
                     self.preview_on = true;
-                    self.side_tab = SideTab::Laser;
+                    self.open_panel(SideTab::Laser);
                     self.toast("No laser connected — showing the preview instead. Connect in the Laser panel, or Save G-code.", now);
                     return;
                 }
@@ -2285,9 +2356,9 @@ impl App {
             Action::ClearSelection => self.image_sel = None,
             Action::PreviewPlay => {
                 if !self.preview_on || self.job.is_none() {
-                    self.job = Some(gcode::build_job(&self.doc, &self.settings.device, None));
+                    self.job = Some(self.design_job());
                     self.preview_on = true;
-                    self.side_tab = SideTab::Laser;
+                    self.open_panel(SideTab::Laser);
                 }
                 if self.preview_t >= 0.999 {
                     self.preview_t = 0.0;
@@ -2326,7 +2397,7 @@ impl App {
             Action::Notes => self.win_notes = !self.win_notes,
             Action::Help => self.win_help = !self.win_help,
             Action::VariableText => self.win_vartext = !self.win_vartext,
-            Action::Camera => self.win_camera = !self.win_camera,
+            Action::Camera => self.open_panel(SideTab::Camera),
             Action::Rotary => self.win_rotary = !self.win_rotary,
             Action::TestCalibrate => self.win_test = !self.win_test,
             Action::Bolden | Action::StencilBridges => self.win_shape_tools = true,
@@ -2336,7 +2407,8 @@ impl App {
                     self.gen_kerf = self.doc.cut(self.current_layer_for_vectors()).map(|c| c.kerf).unwrap_or(0.0);
                 }
             }
-            Action::Materials => self.win_materials = !self.win_materials,
+            Action::Materials => self.open_panel(SideTab::Materials),
+            Action::SidePanels => self.show_right = !self.show_right,
             Action::Nest => self.win_nest = true,
             Action::WelcomeTour => {
                 self.win_settings = false;
@@ -2644,8 +2716,8 @@ impl App {
         let text: String = text.trim().chars().take(2000).collect();
         let at = self.canvas.pointer_world.unwrap_or(p2(self.settings.device.width / 2.0, self.settings.device.height / 2.0));
         let layer = self.current_layer_for_vectors();
-        self.add_shape(Shape::new(ShapeKind::Text { text, font: crate::fonts::DEFAULT_FONT.into(), height: 10.0, style: Default::default(), backup: None }, Xform::translate(at.x, at.y), layer));
-        self.side_tab = SideTab::Properties;
+        self.add_shape(Shape::new(ShapeKind::Text { text, font: self.new_font.clone(), height: self.new_text_height, style: self.new_text_style.clone(), backup: None }, Xform::translate(at.x, at.y), layer));
+        self.open_panel(SideTab::Properties);
     }
 
     /// Paste (or duplicate) shapes from LaserCraft's own clipboard.

@@ -178,7 +178,7 @@ pub struct Keymap {
 
 impl Default for Keymap {
     fn default() -> Self {
-        Keymap { preset: Preset::Cad, overrides: BTreeMap::new() }
+        Keymap { preset: Preset::LightBurn, overrides: BTreeMap::new() }
     }
 }
 

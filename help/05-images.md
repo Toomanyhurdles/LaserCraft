@@ -9,7 +9,7 @@
 - **DWG** files can't be opened: save the drawing as DXF in your CAD program.
 - **Paste**: a picture copied in a browser or another app pastes straight in (Ctrl+V), centered on the mouse. Pasted SVG becomes shapes the same way, and pasted text becomes a Text shape.
 - **Copy** puts the selected shapes on the clipboard as SVG too, in their layer colors and real size, so programs that accept pasted SVG text can use them. **Copy as Picture** (Ctrl+Alt+C) copies the selection as a picture instead, for documents and chats; pasting that picture back into LaserCraft gives the shapes again.
-- Images go on an Image layer. Adjust brightness, contrast and gamma in the Image tab, and invert.
+- Images go on an Image layer. Adjust brightness, contrast and gamma in Properties, and invert.
 
 ## How a picture burns
 
@@ -25,7 +25,7 @@ Each picture is burned at the layer's **line interval**: LaserCraft resamples it
 
 ## Masking a picture
 
-Select a picture and a closed shape (a rectangle, ellipse, closed path or text) on top of it, then in the Image tab choose **Keep Inside** to keep only the part inside the shape, or **Keep Outside** to cut the shape's area out. The parts left out become see-through and never burn. The shape stays, so you can delete it or burn it as an outline.
+Select a picture and a closed shape (a rectangle, ellipse, closed path or text) on top of it, then under Tools → Image choose **Keep Inside** to keep only the part inside the shape, or **Keep Outside** to cut the shape's area out. The parts left out become see-through and never burn. The shape stays, so you can delete it or burn it as an outline.
 
 ## Tracing
 
@@ -45,7 +45,7 @@ Select a picture and a closed shape (a rectangle, ellipse, closed path or text) 
 
 ## Camera
 
-**Camera** (Laser tab) shows a picture of the bed under your design, so you can place it on the real material.
+**Camera** (the tab beside Laser) shows a picture of the bed under your design, so you can place it on the real material.
 
 1. Choose a source: a **USB camera** (Linux), a **network camera** (the address of a JPEG snapshot, from an IP camera or a phone camera app), or a **Photo** of the bed taken from the camera's position.
 2. Press **Align: click 4 points** and click the four corners of the work area in the picture: front-left, front-right, back-right, back-left. If the corners can't be seen, burn four marks at known positions, tick **The points aren't the corners**, and type their positions.
@@ -58,7 +58,7 @@ The picture is straightened with a perspective correction. For a fish-eye camera
 Variable text burns a different name, number or line each job.
 
 1. Select a text shape and tick **Variable text** in Properties.
-2. Open **Variable Text** (Laser tab, or **Rows…** next to the checkbox) and load a **.csv** or **.txt** file. A .txt is one value per line; a .csv can have column names in its first row.
+2. Open **Variable Text** (Tools → Text, or **Rows…** next to the checkbox) and load a **.csv** or **.txt** file. A .txt is one value per line; a .csv can have column names in its first row.
 3. Put placeholders in the text: `%0`, `%1`… for columns, or `{Name}` using a column name; `{serial}` for a serial number, `{row}`, `{date}`, `{time}`. The buttons in the window add them for you.
 4. Pick the row to burn. With **Move to the next row after each job** ticked, each Start moves on to the next row and serial number.
 

@@ -44,7 +44,7 @@ mod platform;
 mod raster;
 mod relations;
 mod ruida;
-mod ribbon;
+mod toolbar;
 mod rotary;
 mod settings;
 mod shortcuts;
@@ -61,6 +61,7 @@ mod svg;
 mod update;
 mod vecio;
 mod warp;
+mod workbench;
 mod vartext;
 mod xml;
 
@@ -99,14 +100,23 @@ impl Root {
             app.screenshot = Some(Screenshot { path, frame: 0, requested: false, result: Arc::new(Mutex::new(None)) });
             app.doc = app::demo_document(&app.settings.device);
             app.sel = vec![1];
-            // LASERCRAFT_TAB=sketch (etc.) shows another ribbon tab in the screenshot
-            let tab = std::env::var("LASERCRAFT_TAB").unwrap_or_default().to_ascii_lowercase();
-            app.ribbon_tab = app::RibbonTab::ALL.into_iter().find(|t| t.label().to_ascii_lowercase() == tab).unwrap_or(app::RibbonTab::Home);
-            app.settings.theme = settings::Theme::Dark;
+            // LASERCRAFT_THEME=dark shows the dark display (light otherwise, whatever this computer's settings say)
+            app.settings.theme = if std::env::var("LASERCRAFT_THEME").is_ok_and(|v| v == "dark") { settings::Theme::Dark } else { settings::Theme::Light };
             app.settings.ui_scale = 1.0;
-            app.side_tab = app::SideTab::Layers;
             app.settings.filled_view = true;
-            app.side_tab = app::SideTab::Layers;
+            // LASERCRAFT_PANELS=move,materials brings those docked panels to the front
+            for p in std::env::var("LASERCRAFT_PANELS").unwrap_or_default().split(',') {
+                if let Some(t) = app::SideTab::UPPER.into_iter().chain(app::SideTab::LOWER).find(|t| t.label().to_ascii_lowercase().starts_with(p) && !p.is_empty()) {
+                    app.open_panel(t);
+                }
+            }
+            // LASERCRAFT_LASER=ruida shows the window as it is with that controller, on a 900 x 600 mm bed
+            if let Ok(id) = std::env::var("LASERCRAFT_LASER") {
+                app.settings.device.controller = gcode::Controller::from_id(&id);
+                app.settings.device.name = app.settings.device.controller.label().to_string();
+                (app.settings.device.width, app.settings.device.height) = (900.0, 600.0);
+                app.doc = app::demo_document(&app.settings.device);
+            }
             app.current_layer = 1;
             // LASERCRAFT_TOUR=<step> shows that tour step, LASERCRAFT_HELP=<topic> the Help window
             app.tour = std::env::var("LASERCRAFT_TOUR").ok().and_then(|v| v.parse().ok());
@@ -153,7 +163,8 @@ impl Root {
                     app.doc.vartext.load("names.csv", "Name,Town\nAda Lovelace,London\nGrace Hopper,New York\nAlan Turing,Wilmslow\n");
                     app.sel = vec![2];
                 }
-                "camera" => app.win_camera = true,
+                "camera" => app.open_panel(app::SideTab::Camera),
+                "cut" => app.win_cut = true,
                 // Test & Calibrate, and a power × speed grid with one square selected
                 "test" => app.win_test = true,
                 // text around a circle, and the Warp tool on the demo's text
@@ -162,7 +173,7 @@ impl Root {
                         app.sel = vec![i];
                         if t_is(&app, "textcircle") {
                             let _ = app.text_on_path(true);
-                            app.side_tab = app::SideTab::Properties;
+                            app.open_panel(app::SideTab::Properties);
                         } else {
                             app.warp = warp::Warp { kind: warp::WarpKind::Arch, amount: 0.5, ..Default::default() };
                             app.tool = app::Tool::Warp;
@@ -174,7 +185,7 @@ impl Root {
                     if let Some(i) = app.doc.shapes.iter().position(|s| matches!(s.kind, model::ShapeKind::Text { .. })) {
                         let _ = warp::apply(&mut app.doc, &[i], &warp::Warp { kind: warp::WarpKind::Arch, amount: 0.5, ..Default::default() });
                         app.sel = vec![i];
-                        app.side_tab = app::SideTab::Properties;
+                        app.open_panel(app::SideTab::Properties);
                     }
                 }
                 // the BurnAnt benchmark, and a Colony tile for a material
@@ -194,7 +205,7 @@ impl Root {
                 "testgrid" => {
                     app.doc = calibrate::generate(&calibrate::TestParams::default(), &app.settings.device);
                     app.sel = vec![7];
-                    app.side_tab = app::SideTab::Properties;
+                    app.open_panel(app::SideTab::Properties);
                 }
                 // a halftone picture selected, with its settings in Properties
                 "halftone" => {
@@ -204,12 +215,12 @@ impl Root {
                             adjust.halftone_lpi = 20.0;
                         }
                         app.sel = vec![i];
-                        app.side_tab = app::SideTab::Properties;
+                        app.open_panel(app::SideTab::Properties);
                     }
                 }
                 // the Laser panel with Start from set to a user origin
                 "jobstart" => {
-                    app.side_tab = app::SideTab::Laser;
+                    app.open_panel(app::SideTab::Laser);
                     app.settings.job_start = gcode::JobStart { from: gcode::StartFrom::UserOrigin, anchor: [1, 1], user_origin: (120.0, 80.0) };
                 }
                 // a cut layer's kerf and tabs settings, with tabs placed by hand and the job previewed
@@ -279,6 +290,10 @@ impl Root {
         let app = &mut self.app;
         if app.tour.is_some() {
             // the tour has the keyboard (→ next, ← back, Esc skip)
+            return;
+        }
+        // an open menu or list has the keyboard too (Escape closes it)
+        if egui::Popup::is_any_open(ctx) {
             return;
         }
         let events = ctx.input(|i| i.events.clone());
@@ -367,7 +382,7 @@ impl Root {
                     }
                 }
                 ctx.input_mut(|i| i.consume_key(modifiers, key));
-            } else if arrow && !app.sel.is_empty() && !modifiers.command && !modifiers.alt {
+            } else if arrow && app.allow.moving && !app.sel.is_empty() && !modifiers.command && !modifiers.alt {
                 let step = if modifiers.shift { 10.0 } else { 1.0 };
                 let (dx, dy) = match key {
                     Key::ArrowLeft => (-step, 0.0),
@@ -470,7 +485,7 @@ impl eframe::App for Root {
             ctx.set_fonts(fonts);
             self.app.apply_theme(&ctx);
             if ctx.content_rect().width() < 900.0 {
-                self.app.show_left = false;
+                self.app.show_right = false;
             }
             if let Some(p) = self.open_on_start.take() {
                 self.app.open_path(p, 0.0);
@@ -517,7 +532,7 @@ impl eframe::App for Root {
         // camera: start the saved source when the window opens, take in new pictures
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if app.win_camera && app.camera.is_none() && app.camera_frame.is_none() && app.camera_error.is_none() && !app.settings.camera.source.is_empty() {
+            if app.panel_open(app::SideTab::Camera) && app.camera.is_none() && app.camera_frame.is_none() && app.camera_error.is_none() && !app.settings.camera.source.is_empty() {
                 app.camera = Some(camera::Capture::start(&app.settings.camera.source, app.settings.camera.interval));
                 app.camera_tex = None;
             }
@@ -554,49 +569,57 @@ impl eframe::App for Root {
         }
         let col = theme::colors(ui.visuals().dark_mode);
         let narrow = ctx.content_rect().width() < 900.0;
+        // with Cut Selected Graphics on, a job belongs to the selection it was made for
+        if app.cut_selected && app.job_sel != app.sel {
+            app.job_sel = app.sel.clone();
+            app.job = None;
+        }
 
         // no system frame: the window's edges resize it
-        ribbon::edge_resize(&ctx, app);
-        let r = egui::Panel::top("ribbon").frame(egui::Frame::NONE.fill(col.ribbon).inner_margin(egui::Margin::symmetric(8, 4))).show(ui, |ui| {
-            run.extend(ribbon::ribbon(ui, app));
-        });
-        let mut groups = r.response.rect;
-        if let Some(t) = app.ui_rects.get("ribbon_tabs") {
-            groups.min.y = t.bottom() + 2.0;
+        toolbar::edge_resize(&ctx, app);
+        // laid out like LightBurn: menus, toolbars, the size and text bar; the palette and status bar along the
+        // bottom; tools down the left; two groups of panels on the right; the bed in the middle
+        let bar = |x: i8, y: i8| egui::Frame::NONE.fill(col.bar).inner_margin(egui::Margin::symmetric(x, y));
+        egui::Panel::top("menus").show_separator_line(false).frame(bar(8, 3)).show(ui, |ui| workbench::menu_row(ui, app, &mut run));
+        let a = egui::Panel::top("main_toolbar").frame(bar(8, 3)).show(ui, |ui| workbench::main_toolbar(ui, app, &mut run));
+        let b = egui::Panel::top("edit_bar").frame(bar(10, 5)).show(ui, |ui| workbench::edit_bar(ui, app));
+        app.ui_rects.insert("toolbars", a.response.rect.union(b.response.rect));
+        if toolbar::has_options(app.tool) {
+            egui::Panel::top("tool_options").frame(bar(10, 4)).show(ui, |ui| toolbar::tool_options(ui, app));
         }
-        app.ui_rects.insert("ribbon_groups", groups);
-        let mut close_tab = None;
-        let r = egui::Panel::bottom("status").frame(egui::Frame::NONE.fill(col.panel).inner_margin(egui::Margin::symmetric(8, 4))).show(ui, |ui| {
-            panels::bottom_bar(ui, app);
-            close_tab = panels::project_tabs(ui, app);
+        let a = egui::Panel::bottom("status").frame(bar(8, 3)).show(ui, |ui| workbench::status_bar(ui, app));
+        let b = egui::Panel::bottom("palette").frame(bar(6, 5)).show(ui, |ui| workbench::palette(ui, app));
+        app.ui_rects.insert("status", a.response.rect.union(b.response.rect));
+        let columns = workbench::strip_columns(ui.available_height());
+        let r = egui::Panel::left("tools").resizable(false).exact_size(workbench::strip_width(columns)).frame(bar(4, 6)).show(ui, |ui| {
+            egui::ScrollArea::vertical().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| workbench::tool_strip(ui, app, &mut run, columns));
         });
-        app.ui_rects.insert("status", r.response.rect);
+        app.ui_rects.insert("tools", r.response.rect);
+        if app.show_right {
+            let r = egui::Panel::right("side").resizable(true).default_size(if narrow { 300.0 } else { 384.0 }).size_range(300.0..=700.0).frame(egui::Frame::NONE.fill(col.panel)).show(ui, |ui| {
+                panels::docks(ui, app, &mut run);
+            });
+            app.ui_rects.insert("side", r.response.rect);
+        } else {
+            for k in ["side", "dock_upper", "dock_lower"] {
+                app.ui_rects.remove(k);
+            }
+        }
+        let mut close_tab = None;
+        let tabs = egui::Frame::NONE.fill(col.head).inner_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 0 });
+        let r = egui::Panel::top("project_tabs").show_separator_line(false).frame(tabs).show(ui, |ui| close_tab = panels::project_tabs(ui, app));
+        app.ui_rects.insert("project_tabs", r.response.rect);
         if let Some(i) = close_tab {
             let dirty = if i == app.active_tab { app.dirty } else { app.tabs[i].as_ref().map(|t| t.dirty).unwrap_or(false) };
             if !dirty || app::confirm_discard() {
                 app.close_tab(i);
             }
         }
-        if app.show_left {
-            let r = egui::Panel::left("shapes").resizable(true).default_size(if narrow { 180.0 } else { 230.0 }).frame(egui::Frame::NONE.fill(col.panel).inner_margin(8)).show(ui, |ui| {
-                panels::left_panel(ui, app);
-            });
-            app.ui_rects.insert("shapes", r.response.rect);
-        } else {
-            app.ui_rects.remove("shapes");
-        }
-        if app.show_right {
-            let r = egui::Panel::right("side").resizable(true).default_size(if narrow { 280.0 } else { 330.0 }).frame(egui::Frame::NONE.fill(col.panel).inner_margin(8)).show(ui, |ui| {
-                panels::right_panel(ui, app, &mut run);
-            });
-            app.ui_rects.insert("side", r.response.rect);
-        } else {
-            app.ui_rects.remove("side");
-        }
         let r = egui::CentralPanel::default().frame(egui::Frame::NONE.fill(col.canvas)).show(ui, |ui| {
             run.extend(canvas::canvas_ui(app, ui));
         });
         app.ui_rects.insert("canvas", r.response.rect);
+        panels::cut_window(&ctx, app);
         dialogs::all(&ctx, app, &mut run);
         canvas::dim_editor(&ctx, app);
         tour::show(&ctx, app);
@@ -783,7 +806,7 @@ fn main() -> eframe::Result {
             } else {
                 vb.with_decorations(false)
             };
-            match ribbon::window_icon() {
+            match toolbar::window_icon() {
                 Some(icon) => vb.with_icon(std::sync::Arc::new(icon)),
                 None => vb,
             }

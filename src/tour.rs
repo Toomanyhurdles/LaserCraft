@@ -1,7 +1,7 @@
 //! The Welcome Tour: a short walk through the window that dims everything except the part being explained.
-//! It starts by itself the first time LaserCraft runs and can be replayed from Settings or the View tab.
+//! It starts by itself the first time LaserCraft runs and can be replayed from the Help menu or Settings.
 
-use crate::app::{App, RibbonTab, SideTab};
+use crate::app::{App, SideTab};
 use crate::theme::{self, ACCENT};
 use egui::{pos2, vec2, Align2, Color32, Context, Id, Key, Order, Rect, RichText, Sense, Stroke, StrokeKind};
 
@@ -10,86 +10,63 @@ struct Step {
     body: &'static str,
     /// Parts of the window to highlight (names recorded in `App::ui_rects`); none = a card in the middle.
     target: &'static [&'static str],
-    tab: Option<RibbonTab>,
+    /// A docked panel to bring to the front for this step.
     side: Option<SideTab>,
 }
 
 const STEPS: &[Step] = &[
     Step {
         title: "Welcome to LaserCraft",
-        body: "This quick tour shows where everything is — it takes about a minute.\n\nUse Next (or the Right arrow key) to move on, Left arrow to go back, and Esc to skip. You can replay it any time from Settings.",
+        body: "This quick tour shows where everything is. It takes about a minute. If you know LightBurn, you'll find things in the same places.\n\nUse Next (or the Right arrow key) to move on, Left arrow to go back, and Esc to skip. You can replay it any time from the Help menu.",
         target: &[],
-        tab: Some(RibbonTab::Home),
         side: None,
     },
     Step {
-        title: "Ribbon tabs",
-        body: "Commands are grouped by task: Home for everyday drawing, Sketch for CAD-style tools, Modify, Arrange, Image, Laser and View.",
-        target: &["ribbon_tabs"],
-        tab: Some(RibbonTab::Home),
+        title: "Menus",
+        body: "Every command is in these menus, with its keyboard shortcut beside it. Not sure where something is? Click the magnifying glass at the top right and type its name.",
+        target: &["menus"],
         side: None,
     },
     Step {
-        title: "Ribbon buttons",
-        body: "Each tab's commands. Hover a button to see what it does and its shortcut. Right-click a button to pin it to the quick-access bar.",
-        target: &["ribbon_groups"],
-        tab: Some(RibbonTab::Home),
+        title: "Toolbars",
+        body: "The top row has files, copy and paste, zoom, Preview, Settings and lining things up.\n\nThe row below has the exact position, size and angle of what you've selected, then the font for text. Point at any button to see what it does.",
+        target: &["toolbars"],
         side: None,
     },
     Step {
-        title: "Quick access and search",
-        body: "Buttons you pin sit in the middle of the top bar. On the right: search every command (S or Ctrl+K), keyboard shortcuts, Help (F1) and Settings.",
-        target: &["quick_bar", "ribbon_icons"],
-        tab: None,
+        title: "Drawing tools",
+        body: "Select, lines, curves, shapes, points, tabs, text and measure. Below the line: offset, joining and cutting shapes, copies in rows or circles, and rounded corners. The Tools menu has more.",
+        target: &["tools"],
         side: None,
     },
     Step {
-        title: "The canvas",
-        body: "This is the laser bed. The cross marks (0, 0): the front-left corner unless you choose another in Settings → Origin. Scroll to zoom, drag with the middle or right mouse button to pan.\n\nWhile you draw, smart guides snap to ends, middles, centers and alignments, and show green guide lines.",
-        target: &["canvas"],
-        tab: None,
+        title: "The bed",
+        body: "This is your laser's work area. The cross marks (0, 0): the front-left corner unless you choose another in Settings → Origin. Scroll to zoom, drag with the middle or right mouse button to pan.\n\nThe tabs above it hold several projects at once.",
+        target: &["project_tabs", "canvas"],
         side: None,
     },
     Step {
-        title: "Shapes list",
-        body: "Every shape in the project. Click one to select it — handy when it's small or hidden under others.",
-        target: &["shapes"],
-        tab: None,
+        title: "Colors are layers",
+        body: "Click a color to put the selected shapes on that layer, and to draw with it next. Each layer has its own speed and power.\n\nBelow it, switch off Move, Size, Rotate or Shear to protect your design from accidental drags.",
+        target: &["status"],
         side: None,
     },
     Step {
-        title: "Layers, Properties and Laser",
-        body: "Layers: each color has its own mode (line, fill, image), speed, power and passes.\nProperties: exact size, position and angle of the selection.\nLaser: connect to your machine, jog it, frame and start the job.",
-        target: &["side"],
-        tab: None,
+        title: "Cuts / Layers",
+        body: "Set each layer's mode, speed, power and passes. The top layer burns first: use the arrows to change the order. Double-click a layer for all of its settings.\n\nThe tabs underneath open Move, Properties and the list of shapes.",
+        target: &["dock_upper"],
         side: Some(SideTab::Layers),
     },
     Step {
-        title: "Colors, snapping and project tabs",
-        body: "Pick a color to choose the layer for new shapes. Switch smart guides and grid snap, and see the zoom and cursor position.\n\nThe tabs along the bottom hold several projects at once — right-click one to rename, duplicate or close it.",
-        target: &["status"],
-        tab: None,
-        side: None,
+        title: "The Laser panel",
+        body: "Start runs the job on the laser. Preview (in the toolbar) shows the path and how long it will take, and never burns.\n\nPress Devices to choose your laser first, or import a LightBurn device profile (.lbdev) there. Stay with the laser while it's running.",
+        target: &["dock_lower"],
+        side: Some(SideTab::Laser),
     },
     Step {
-        title: "CAD-style sketching",
-        body: "The Sketch tab: lines and arcs that join into closed shapes, relations (horizontal, parallel, tangent, equal…), dimensions you can type to drive the size, construction lines (Q), mirror about a line and patterns along a curve.",
-        target: &["ribbon_groups"],
-        tab: Some(RibbonTab::Sketch),
-        side: None,
-    },
-    Step {
-        title: "Burning a job",
-        body: "The Laser tab: the Preview group (Preview, Play Preview, Frame) never burns: it shows the laser's path and how long it will take. The Burn group (Start, Pause, Stop) fires the laser. Save G-code writes a file.\n\nSet up your machine in Settings — or import a LightBurn device profile (.lbdev).",
-        target: &["ribbon_groups"],
-        tab: Some(RibbonTab::Laser),
-        side: None,
-    },
-    Step {
-        title: "You're ready",
-        body: "Press F1 (or the ? button) for help on drawing, sketching, layers, devices and more.\n\nYou can replay this tour from Settings whenever you like. Happy making!",
-        target: &["ribbon_icons"],
-        tab: Some(RibbonTab::Home),
+        title: "Light or dark",
+        body: "The display is light to start with. Change it in the Window menu, or in Settings.\n\nPress F1 for help on drawing, layers, devices and more. Happy making!",
+        target: &["menus"],
         side: None,
     },
 ];
@@ -101,7 +78,6 @@ pub fn steps() -> usize {
 
 fn finish(app: &mut App) {
     app.tour = None;
-    app.ribbon_tab = RibbonTab::Home;
     if !app.settings.tour_done {
         app.settings.tour_done = true;
         let _ = app.settings.save();
@@ -116,11 +92,8 @@ pub fn show(ctx: &Context, app: &mut App) {
         return;
     }
     let step = &STEPS[i];
-    if let Some(t) = step.tab {
-        app.ribbon_tab = t;
-    }
     if let Some(s) = step.side {
-        app.side_tab = s;
+        app.open_panel(s);
     }
     let screen = ctx.content_rect();
     let target = step.target.iter().filter_map(|k| app.ui_rects.get(k)).filter(|r| r.is_positive()).fold(Rect::NOTHING, |a, r| a.union(*r));
@@ -239,7 +212,7 @@ mod tests {
 
     #[test]
     fn every_step_has_words_and_known_targets() {
-        let known = ["ribbon_tabs", "ribbon_groups", "quick_bar", "ribbon_icons", "canvas", "shapes", "side", "status"];
+        let known = ["menus", "toolbars", "tools", "project_tabs", "canvas", "status", "dock_upper", "dock_lower"];
         for s in STEPS {
             assert!(!s.title.is_empty() && s.body.len() > 40);
             assert!(s.target.iter().all(|t| known.contains(t)), "unknown target in {}", s.title);

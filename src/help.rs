@@ -35,7 +35,7 @@ fn topic_title(i: usize) -> &'static str {
 
 /// The shortcut list as Markdown, using the keys currently set.
 fn shortcuts_text(app: &App) -> String {
-    let mut out = String::from("# Keyboard shortcuts\n\nThese are your current keys. Change them in Keyboard Shortcuts (View tab).\n");
+    let mut out = String::from("# Keyboard shortcuts\n\nThese are your current keys. Change them in Edit → Keyboard Shortcuts.\n");
     let mut groups: Vec<&str> = Vec::new();
     for a in Action::ALL {
         if !groups.contains(&a.group()) {

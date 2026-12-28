@@ -22,7 +22,6 @@ pub fn all(ctx: &Context, app: &mut App) {
     test_window(ctx, app);
     shape_tools_window(ctx, app);
     generators_window(ctx, app);
-    materials_window(ctx, app);
     save_window(ctx, app);
 }
 
@@ -96,7 +95,7 @@ fn test_window(ctx: &Context, app: &mut App) {
             }
             if p.kind == TestKind::BurnAnt {
                 ui.label("");
-                ui.label(RichText::new("The card's layers start with ordinary settings, named \"(check)\": set them for your material in the Layers panel.").size(11.0));
+                ui.label(RichText::new("The card's layers start with ordinary settings, named \"(check)\": set them for your material under Cuts / Layers.").size(11.0));
                 ui.end_row();
             }
             if !matches!(p.kind, TestKind::PowerSpeed | TestKind::CutThrough | TestKind::BurnAnt) {
@@ -191,12 +190,10 @@ fn fmt3(v: f64) -> String {
     crate::geom::fmt_num((v * 1000.0).round() / 1000.0)
 }
 
-fn materials_window(ctx: &Context, app: &mut App) {
-    if !app.win_materials {
-        return;
-    }
+/// The material library, docked beside the Laser panel.
+pub fn materials_panel(ui: &mut egui::Ui, app: &mut App) {
+    let ctx = &ui.ctx().clone();
     let now = ctx.input(|i| i.time);
-    let mut open = true;
     let mut delete: Option<String> = None;
     let mut tile: Option<Material> = None;
     let mut apply: Option<Material> = None;
@@ -204,8 +201,8 @@ fn materials_window(ctx: &Context, app: &mut App) {
     let mut import = false;
     let mut changed = false;
     let laser = app.settings.device.name.clone();
-    egui::Window::new("Materials").open(&mut open).vscroll(true).max_height(crate::dialogs::fit_h(ctx)).max_width(crate::dialogs::fit_w(ctx)).default_width(520.0).show(ctx, |ui| {
-        ui.label(RichText::new("Saved settings for your materials. Apply one to the current layer, or save a layer's settings (Layers panel) or a test square's (Properties) as a new one.").size(11.5));
+    {
+        ui.label(RichText::new("Saved settings for your materials. Apply one to the current layer, or save a layer's settings (All settings…) or a test square's (Properties) as a new one.").size(11.5));
         ui.checkbox(&mut app.materials_this_laser, format!("Only for this laser ({laser})"));
         ui.horizontal(|ui| {
             ui.label("Colony tiles:");
@@ -263,7 +260,7 @@ fn materials_window(ctx: &Context, app: &mut App) {
                 import = true;
             }
         });
-    });
+    }
     if let Some(m) = tile {
         let serial = app.next_serial(now);
         let mut doc = crate::colony::material_tile(&m, app.tile_size, serial, &app.tile_date.clone());
@@ -298,12 +295,6 @@ fn materials_window(ctx: &Context, app: &mut App) {
     }
     if import {
         app.pick_file(crate::app::Pick::Materials, "LaserCraft materials", &["json"], now);
-    }
-    if !open {
-        app.win_materials = false;
-        if app.materials_dirty {
-            app.save_materials(now);
-        }
     }
 }
 

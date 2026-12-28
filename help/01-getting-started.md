@@ -4,27 +4,32 @@ LaserCraft designs, traces and burns laser jobs. It saves its own projects as **
 
 ## The window
 
-- **Ribbon** (top): commands grouped by task — Home, Sketch, Modify, Arrange, Image, Laser, View.
-- **Quick-access bar** (top middle): drag any ribbon button up here to pin it. Right-click a button to pin or unpin.
-- **Shapes list** (left): every shape in the project. The top of the list burns first. To rename a shape, right-click it and choose **Rename…**, or click a selected name again and wait a moment. Enter keeps the name; Escape cancels.
+- **Menus** (top): every command, with its keyboard shortcut. The magnifying glass at the top right finds a command by name.
+- **Toolbars** (under the menus): files, copy and paste, zoom, Preview, Settings and lining things up. The row below has the position, size and angle of the selection, then the font and spacing of text. With no text selected, the font boxes set what the next text starts with.
+- **Tools** (left): drawing tools, then ones that change shapes. The rest are in the **Tools** menu.
 - **Canvas** (middle): the laser bed. The cross marks the laser's (0, 0): the front-left corner unless you choose another corner or the center in Settings → **Origin**.
-- **Side panels** (right): Layers, Properties of the selection, and Laser (connect, move, start).
-- **Bottom bar**: the color palette (one color per layer), Smart guides and Grid snap switches, zoom and cursor position.
-- **Project tabs** (very bottom): several projects open at once. Right-click a tab to rename, duplicate or close it.
+- **Panels** (right), in two groups. Above: **Cuts / Layers**, **Move**, **Console**, **Properties** and **Shapes**. Below: **Laser**, **Materials** and **Camera**. Click a tab to change panel, and drag the line between the groups to share the space. F12 hides or shows them all, and **Window → Reset to Default Layout** puts them back.
+- **Shapes** lists every shape in the project. The top of the list burns first. To rename a shape, right-click it and choose **Rename…**, or click a selected name again and wait a moment. Enter keeps the name; Escape cancels.
+- **Palette and status bar** (bottom): the layer colors, then switches for **Move**, **Size**, **Rotate** and **Shear**. Switch one off to protect the design from accidental drags. At the right: the cursor position, zoom, and the Smart guides and Grid snap switches.
+- **Project tabs** (above the bed): several projects open at once. Right-click a tab to rename, duplicate or close it.
 
 ## Your first job
 
-1. Pick a color in the palette, then draw with **Rectangle**, **Ellipse**, **Line** or **Text** (Home or Sketch tab).
-2. In **Layers**, set the layer's mode (Line, Fill, Image), speed and power.
+1. Pick a color in the palette, then draw with **Rectangle**, **Ellipse**, **Line** or **Text**.
+2. Under **Cuts / Layers**, set the layer's mode (Line, Fill, Image), speed and power.
 3. Press **Preview** to see the path the laser will take and how long it will take.
-4. **Start** sends the job to a connected laser, or **Save G-code** writes a file.
+4. **Start** sends the job to a connected laser, or **Save G-code** writes a file (**Save RD File** for a Ruida laser).
 
 ## Moving around
 
 - Scroll to zoom at the cursor. Drag with the middle or right mouse button to pan.
-- Shift + middle-drag zooms. Press the zoom buttons in the View tab to fit the bed or the selection.
+- Shift + middle-drag zooms. Use the zoom buttons in the toolbar to fit the bed or the selection.
 - On a touch screen: pinch to zoom, two fingers to pan.
 
 ## Finding commands
 
-Press **S** (or Ctrl+K) and type to find any command. Press **F1** for this help, or replay the **Welcome Tour** from Settings.
+Press **Ctrl+K** and type to find any command. Press **F1** for this help, or replay the **Welcome Tour** from the Help menu.
+
+## Light or dark
+
+LaserCraft starts with a light display. Choose **Dark display** in the **Window** menu, or under **Look and feel** in Settings.

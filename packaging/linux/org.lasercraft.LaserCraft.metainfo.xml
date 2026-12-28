@@ -7,9 +7,9 @@
   <project_license>GPL-3.0-or-later</project_license>
   <url type="homepage">https://github.com/Toomanyhurdles/LaserCraft</url>
   <description>
-    <p>LaserCraft is an open-source laser design and control app. It opens LightBurn projects, has a tabbed
-    ribbon with CAD-style controls, image tracing (including AI tools of your choice through MCP), and drives
-    GRBL lasers over USB.</p>
+    <p>LaserCraft is an open-source laser design and control app. It opens LightBurn projects, has a
+    familiar layout with light and dark display, image tracing (including AI tools of your choice through MCP),
+    and drives GRBL lasers over USB.</p>
   </description>
   <launchable type="desktop-id">org.lasercraft.LaserCraft.desktop</launchable>
   <provides>

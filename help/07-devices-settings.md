@@ -46,7 +46,7 @@ You can also **import EZCad2 projects (.ezd)**: shapes, text, pictures and hatch
 
 ## Rotary (roller or chuck)
 
-**Rotary** (Laser tab) sets up burning around cylinders such as tumblers, bottles and pens. This is new and hasn't been tested on real rotaries yet: try a cheap object first.
+**Rotary** (Laser Tools menu) sets up burning around cylinders such as tumblers, bottles and pens. This is new and hasn't been tested on real rotaries yet: try a cheap object first.
 
 1. Draw the design flat, as if the object's surface were unrolled: its height is the distance around the object. The canvas shows a dashed band for one full turn.
 2. Choose **Roller** (the object rests on turning rollers) or **Chuck** (the object is clamped and turns).
@@ -63,16 +63,15 @@ Settings → **About LaserCraft** shows the version, how this copy was installed
 
 ## Other settings
 
-- Theme, interface size, units (mm or inches), grid spacing. With inches chosen, every size, distance and speed in LaserCraft is shown and typed in inches (speeds in in/s). Projects are still saved in mm, so they open the same for everyone.
-- Ribbon labels and the compact two-row ribbon.
+- Light or dark display, interface size, units (mm or inches), grid spacing. With inches chosen, every size, distance and speed in LaserCraft is shown and typed in inches (speeds in in/s). Projects are still saved in mm, so they open the same for everyone.
 - Cut optimization (see Layers and burning).
 - AI provider for AI Outline.
 - **Replay Welcome Tour** shows the tour again. **Show the welcome window at start** brings back the card you can hide with "Don't show this again".
-- **Use the system title bar**: off (the default), the window's minimize, maximize and close buttons sit on LaserCraft's tab row: drag empty space there to move the window, double-click it to maximize, drag the edges to resize. Turn it on if your desktop handles that badly.
+- **Use the system title bar**: off (the default), the window's minimize, maximize and close buttons sit beside LaserCraft's menus: drag empty space there to move the window, double-click it to maximize, drag the edges to resize. Turn it on if your desktop handles that badly.
 
 ## Keyboard shortcuts
 
-**Keyboard Shortcuts** (View tab) lets you change any shortcut, choose CAD-style or LightBurn-style defaults, and export or import your set. Conflicts are shown as you type.
+**Keyboard Shortcuts** (Edit menu) lets you change any shortcut, choose LightBurn-style (the usual) or CAD-style defaults, and export or import your set. Conflicts are shown as you type.
 
 ## Files
 
@@ -84,13 +83,13 @@ Settings → **About LaserCraft** shows the version, how this copy was installed
 
 ## Export
 
-**Export** (Home → Project, Ctrl+Shift+E) saves the design, or just the selection, as:
+**Export** (File menu, Ctrl+Shift+E) saves the design, or just the selection, as:
 
 - **SVG**: for drawing programs and other laser software. Real size, curves, layer colors and pictures.
 - **DXF**: for CAD programs. Millimeters, each layer as a DXF layer in its color, curves as fine lines. Pictures can't go in a DXF.
 - **PDF**: vector, at real size, with curves, colors and pictures.
 - **PNG**: a picture at the resolution you choose (300 DPI to start with), on white or see-through.
-- **G-code**: the laser job (the same as Laser → Save G-code).
+- **G-code**: the laser job (the same as File → Save G-code).
 
 Layers that don't burn and construction lines are left out unless you tick **Include layers that don't burn**. For SVG, PDF and PNG, the page is the work area (shapes keep their place) or just fits the design. In the browser, the file downloads.
 

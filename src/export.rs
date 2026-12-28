@@ -38,7 +38,7 @@ impl Format {
             Format::Dxf => "For CAD programs: millimeters, each layer a DXF layer, curves as fine lines. Pictures can't go in a DXF.",
             Format::Pdf => "Vector PDF at real size, for printing or sharing: curves, layer colors, pictures.",
             Format::Png => "A picture of the design, for documents, chats and websites.",
-            Format::Gcode => "The laser job file (the same as Laser → Save G-code).",
+            Format::Gcode => "The laser job file (the same as File → Save G-code).",
         }
     }
 }

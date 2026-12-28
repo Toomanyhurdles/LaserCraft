@@ -2,7 +2,7 @@
 
 ## Layers
 
-Each palette color is a layer with its own settings (Layers panel):
+Each palette color is a layer with its own settings. The **Cuts / Layers** panel lists them with the ones you change most. Double-click a layer, or press **All settings…**, for the rest:
 
 - **Mode**: Line (follow outlines), Fill (scan back and forth), Fill + Line, Offset Fill, Image.
 - **Speed** (mm/s), **Max / Min power** (%), **Passes**, **Line interval** for fills, scan angle, cross-hatch, bi-directional.
@@ -11,15 +11,15 @@ Each palette color is a layer with its own settings (Layers panel):
 - **Overscan** (fills and images): the head runs on past each end of a scan line with the laser off, so it's at full speed while it burns and edges come out even. It's a percentage of the speed: 2.5% at 100 mm/s is 2.5 mm. It never runs off the bed.
 - **Kerf offset** (cut layers): the laser cuts away a thin line of material, so parts come out slightly small and holes slightly big. The kerf offset moves cuts outward on outer edges and inward on holes. Measure the width of a test cut and use half of it. A negative value does the opposite (for inlays).
 - **Tabs** (cut layers): short places the laser skips so parts stay in the sheet until you snap them out. Choose a number of tabs per shape or one every so many mm, and the tab width. **Skip holes** leaves shapes inside other shapes without tabs, so their scrap falls out.
-- **Burn** and **Show** switch a layer's output and visibility. T1 and T2 are tool layers and never burn (T2 holds construction lines).
+- **Output**, **Show** and **Air** (the ticks in the list) switch whether a layer goes to the laser, whether it shows on the bed, and air assist. T1 and T2 are tool layers and never burn (T2 holds construction lines).
 
 ## Color defaults
 
 Each color in the bottom palette can have its own **default** settings: mode, speed, power, passes and the rest, and a material if the layer is linked to one. A color starts with its default in every new project, and the first time it's used in any project. Change a layer in a project and only that project changes.
 
-- **Default → Use for this color** (under the layer's settings) makes this layer's settings the color's default. Other colors keep theirs.
+- **Default → Use for this color** (in All settings…) makes this layer's settings the color's default. Other colors keep theirs.
 - **Default → Reset to default** puts the layer back to its color's default. Hover over either button to see the default.
-- **Save Layer Defaults** (Laser tab) does the same for every color used in the project at once. Colors the project doesn't use keep their defaults.
+- **Save Layer Defaults** (Laser Tools menu) does the same for every color used in the project at once. Colors the project doesn't use keep their defaults.
 - A color without a saved default starts with LaserCraft's own settings.
 
 For example: apply your "Plywood 3 mm cut" material to the red layer and press **Use for this color**. From then on, red starts as that cut in every project.
@@ -27,7 +27,7 @@ For example: apply your "Plywood 3 mm cut" material to the red layer and press *
 
 ## Test & Calibrate
 
-**Test & Calibrate** (Laser tab) makes a labeled test design in a new tab, ready to burn:
+**Test & Calibrate** (Laser Tools menu) makes a labeled test design in a new tab, ready to burn:
 
 - **Power × speed grid**: squares (filled, outlined or a gradient picture), each at its own power (across) and speed (down).
 - **Cut-through ladder**: squares cut at different speeds and numbers of passes. The ones that drop out cut through.
@@ -63,24 +63,26 @@ reference collection for your laser:
 
 The **Materials** library keeps the settings that worked, for each material, thickness and laser.
 
-- After a test, select the square you liked best and press **Save as material…** in Properties. Or save a whole layer's settings with **Save as material…** in the Layers panel.
+- After a test, select the square you liked best and press **Save as material…** in Properties. Or save a whole layer's settings with **Save as material…** in All settings….
 - A layer's **Material** list applies a saved material to it. **Unlink** keeps the settings but forgets which material they came from.
-- **Materials** (Laser tab) lists your library: rename, add notes, apply, delete, and **Export…** or **Import…** it as a file to share.
+- **Materials** (the tab beside Laser) lists your library: rename, add notes, apply, delete, and **Export…** or **Import…** it as a file to share.
 - The library is kept in LaserCraft's data folder (in the browser: the browser's storage for this site).
 
 ## Tabs by hand
 
-**Tabs** (Laser tab, Cutting) puts tabs exactly where you want them: click on a cut outline to add one, click a tab (the small orange marks) to remove it. Tabs placed by hand replace the layer's automatic ones on that outline, and they're used even when the layer's Tabs box is off. The layer's **Tab width** sets their length. Preview shows the gaps.
+**Tabs** (the tool on the left) puts tabs exactly where you want them: click on a cut outline to add one, click a tab (the small orange marks) to remove it. Tabs placed by hand replace the layer's automatic ones on that outline, and they're used even when the layer's Tabs box is off. The layer's **Tab width** sets their length. Preview shows the gaps.
 
 ## Preview
 
 **Preview** draws the job as the laser will run it, with cut distance, travel and estimated time. **Play Preview** (a play button on a screen) animates it. Shapes outside the bed are outlined in red and left out of the job.
 
-The Laser tab keeps the controls apart: **Preview** (Preview, Play Preview, Frame) never burns: Frame only moves the head around the outline with the laser off. **Burn** (Start, Pause, Stop) fires the laser. Start is the only orange button with the "fire" icon.
+Preview and Play Preview never burn, and Frame only moves the head around the outline with the laser off. **Start** (the green button in the Laser panel) fires the laser.
+
+**Cut Selected Graphics** in the Laser panel sends only the shapes that are selected. It counts for Preview and saved job files too.
 
 ## Cut order
 
-Layers burn in the order of the Layers list, top first: drag a layer by its dotted handle to move it. The order is saved with the project. Within a layer LaserCraft uses LightBurn-compatible defaults: nearest shape next, inner shapes before the shapes around them, and open lines from whichever end is closer. Change these in Settings > Cut optimization.
+Layers burn in the order of the Cuts / Layers list, top first: use the arrows beside the list, or drag a layer by its colored number. The order is saved with the project. Within a layer LaserCraft uses LightBurn-compatible defaults: nearest shape next, inner shapes before the shapes around them, and open lines from whichever end is closer. Change these with **Optimization Settings** in the Laser panel.
 
 ## Running a job
 
@@ -93,4 +95,4 @@ Layers burn in the order of the Layers list, top first: drag a layer by its dott
   - **Job anchor** (the nine dots) picks which point of the job that is: a corner, an edge's middle or the center.
   - LaserCraft still checks that the job stays on the bed. A laser that hasn't been homed doesn't know where its head is on the bed, so with Current position LaserCraft can only check that the job is no bigger than the bed: Frame it first.
 - **Save G-code** writes the job as a file named Project_-_Device_-_Time.gcode. With Current position, the file starts from wherever the head is when it runs.
-- **Ruida** controllers: enter the controller's IP address; Start sends the job over the network, and Save G-code writes an .rd file for a USB stick.
+- **Ruida** controllers: enter the controller's IP address; **Start** sends the job over the network and the laser runs it. **Save RD File** writes a file for a USB stick. LaserCraft can't pause, stop, frame or home a Ruida laser yet, so those buttons are gray: use the laser's own control panel, and stay beside it.

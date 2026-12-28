@@ -1,6 +1,9 @@
-# LaserCraft
-
-<img src="packaging/icons/lasercraft-128.png" alt="LaserCraft icon" width="96" align="right">
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" alt="LaserCraft" width="370">
+  </picture>
+</h1>
 
 **Laser / Engraver Software for Everyone - Written in Rust.**
 
@@ -11,7 +14,7 @@ CAD sketching, that opens LightBurn projects. Runs on Linux, Windows, macOS and 
 
 > LaserCraft is a renamed fork of [BurnCraft](https://github.com/amruthwo/BurnCraft) by amruthwo, forked in December 2026.
 
-![LaserCraft's main window: the tabbed ribbon, the shapes list, a design on the laser bed, and layer settings](docs/screenshot.png)
+![LaserCraft's main window: menus and toolbars, drawing tools, a design on the laser bed, and the Cuts / Layers and Laser panels](docs/screenshot.png)
 
 > [!WARNING]
 > **LaserCraft is rough around the edges.** It's a hobby project for tinkerers, and you should expect bugs.
@@ -44,12 +47,12 @@ with **Preview** and **Frame** at low power before burning it for real.
   vector PDF (paths, curves, colors and embedded pictures, from the page you choose) import, by Import, drag
   and drop, or pasting files copied in the file manager. Text is left out with a note; DWG isn't supported.
 * Export the design or the selection as SVG, DXF, PDF, PNG (choose the DPI) or G-code.
-* Tabbed ribbon (Home, Sketch, Modify, Arrange, Image, Laser, View) with large labeled icons, a quick-access
-  bar you can drag any tool onto (12 slots + overflow), and a tool options bar.
+* A window laid out like LightBurn's: menus, toolbars, tools down the left, Cuts / Layers and Laser panels docked on
+  the right, and the color palette along the bottom. Light display, or dark.
 * CAD-style navigation: scroll to zoom at the cursor, middle- or right-drag to pan, window selection
-  left-to-right and crossing selection right-to-left, `S` / `Ctrl+K` command search.
-* Every command has a changeable shortcut (CAD preset or LightBurn preset), conflict warnings, import/export.
-* Project tabs along the bottom (Onshape-style); copy and paste between tabs; layer settings can be saved as defaults.
+  left-to-right and crossing selection right-to-left, `Ctrl+K` command search.
+* Every command has a changeable shortcut (LightBurn preset or CAD preset), conflict warnings, import/export.
+* Project tabs above the bed; copy and paste between tabs; layer settings can be saved as defaults.
 * Sketch: line (Shift = 15° angles), pen/curve, 3-point / center / tangent arcs, rectangle (rounded), ellipse,
   polygon (rounded), star, text with installed system fonts (bold, italic, case, spacing, weld), QR / Data Matrix /
   Code 128 / EAN-13 / UPC-A / Code 39 barcodes, trim, fillet (round or conic) and chamfer (equal, two distances,
@@ -73,7 +76,7 @@ with **Preview** and **Frame** at low power before burning it for real.
   K40 lasers with the M2 Nano board over USB (home, frame, start, stop, `.egv` files; not yet tested on every
   board). Galvo lasers with an EZCad2 / JCZ (LMC) board over USB: fiber, UV and CO2 sources, lens correction
   files, red-pointer framing (not yet tested on a real machine). Ruida DSP controllers: save `.rd` files or send
-  jobs over the network. Shapes outside the bed are left out.
+  jobs over the network (pause, stop, frame and home don't work with Ruida yet). Shapes outside the bed are left out.
 * Test & Calibrate: power × speed grids, cut-through ladders, line interval, focus ramp, kerf and fit, picture
   modes, color on metal (MOPA) and fine detail tests, each square with its own settings; a material library to
   save the settings that worked, apply them to layers and share them as a file.

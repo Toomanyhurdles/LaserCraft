@@ -1,4 +1,5 @@
-//! Side panels: shape list (left), Layers / Properties / Laser (right), palette and status bar (bottom).
+//! The panels docked on the right, in two groups: Cuts / Layers, Move, Console, Properties and Shapes above,
+//! Laser, Materials and Camera below. Also the layer settings window and the project tabs.
 
 use crate::actions::Action;
 use crate::app::{fmt_time, App, SideTab, Tool};
@@ -7,7 +8,6 @@ use crate::geom::*;
 use crate::icons::Icon;
 use crate::laser::{Cmd, Laser};
 use crate::model::*;
-use crate::ribbon::icon_label;
 use crate::theme::{self, ACCENT};
 use egui::{vec2, Color32, RichText, Sense, Stroke, StrokeKind, Ui};
 
@@ -23,8 +23,7 @@ fn swatch(ui: &mut Ui, layer: usize, size: f32, selected: bool) -> egui::Respons
     resp
 }
 
-pub fn left_panel(ui: &mut Ui, app: &mut App) {
-    icon_label(ui, Icon::Layers, "Shapes");
+fn shapes_list(ui: &mut Ui, app: &mut App) {
     ui.label(RichText::new("Top of the list burns first").size(11.0).color(theme::colors(ui.visuals().dark_mode).weak));
     ui.separator();
     let mut select: Option<(usize, bool)> = None;
@@ -134,20 +133,77 @@ pub fn left_panel(ui: &mut Ui, app: &mut App) {
     }
 }
 
-pub fn right_panel(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
-    ui.horizontal(|ui| {
-        for (t, label) in [(SideTab::Layers, "Layers"), (SideTab::Properties, "Properties"), (SideTab::Laser, "Laser")] {
-            let sel = app.side_tab == t;
-            if ui.add(egui::Button::new(RichText::new(label).color(if sel { ui.visuals().selection.stroke.color } else { ui.visuals().text_color() })).selected(sel).min_size(vec2(84.0, 28.0))).clicked() {
-                app.side_tab = t;
-            }
-        }
+/// The console is for lasers that take typed commands.
+pub fn has_console(app: &App) -> bool {
+    app.settings.device.controller.family() == crate::gcode::Family::GCode
+}
+
+/// Both groups of docked panels, one above the other with a divider to drag between them.
+pub fn docks(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
+    if app.top_tab == SideTab::Console && !has_console(app) {
+        app.top_tab = SideTab::Layers;
+    }
+    let h = ui.available_height();
+    let c = theme::colors(ui.visuals().dark_mode);
+    let r = egui::Panel::top("dock_upper").resizable(true).default_size(h * 0.52).size_range(150.0..=(h - 150.0).max(151.0)).frame(egui::Frame::NONE.fill(c.panel)).show(ui, |ui| {
+        dock(ui, app, run, true);
     });
-    ui.separator();
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match app.side_tab {
-        SideTab::Layers => layers(ui, app),
-        SideTab::Properties => properties(ui, app),
-        SideTab::Laser => laser(ui, app, run),
+    app.ui_rects.insert("dock_upper", r.response.rect);
+    let r = egui::CentralPanel::default().frame(egui::Frame::NONE.fill(c.panel)).show(ui, |ui| {
+        dock(ui, app, run, false);
+    });
+    app.ui_rects.insert("dock_lower", r.response.rect);
+}
+
+/// One group: a heading, the chosen panel, and the tabs to choose another along the bottom.
+fn dock(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>, upper: bool) {
+    let c = theme::colors(ui.visuals().dark_mode);
+    let id = if upper { "upper" } else { "lower" };
+    let now_on = if upper { app.top_tab } else { app.low_tab };
+    let bar = egui::Frame::NONE.fill(c.head).inner_margin(egui::Margin::symmetric(8, 4));
+    egui::Panel::top(egui::Id::unique(("dock_head", id))).show_separator_line(false).frame(bar).show(ui, |ui| {
+        ui.label(RichText::new(now_on.label()).strong());
+    });
+    let tabs = egui::Frame::NONE.fill(c.head).inner_margin(egui::Margin { left: 0, right: 0, top: 0, bottom: 2 });
+    egui::Panel::bottom(egui::Id::unique(("dock_tabs", id))).show_separator_line(false).frame(tabs).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            let list: &[SideTab] = if upper { &SideTab::UPPER } else { &SideTab::LOWER };
+            let typed = has_console(app);
+            for t in list.iter().copied().filter(|t| *t != SideTab::Console || typed) {
+                let on = t == now_on;
+                let galley = ui.painter().layout_no_wrap(t.label().to_string(), egui::FontId::proportional(12.5), if on { c.text } else { c.weak });
+                let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 18.0, 25.0), Sense::click());
+                if on {
+                    ui.painter().rect_filled(r, 0.0, c.panel);
+                    ui.painter().rect_filled(egui::Rect::from_min_size(r.min, vec2(r.width(), 2.0)), 0.0, ACCENT);
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(r, 0.0, c.hover);
+                }
+                ui.painter().galley(r.center() - galley.size() / 2.0, galley, c.text);
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, t.label()));
+                if resp.clicked() {
+                    app.open_panel(t);
+                }
+            }
+        });
+    });
+    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(c.panel).inner_margin(8)).show(ui, |ui| {
+        if now_on == SideTab::Shapes {
+            // (scrolls by itself, drawing only the rows on screen)
+            shapes_list(ui, app);
+            return;
+        }
+        egui::ScrollArea::vertical().id_salt(("dock_scroll", id, now_on.label())).auto_shrink([false, false]).show(ui, |ui| match now_on {
+            SideTab::Layers => layers(ui, app),
+            SideTab::Move => move_panel(ui, app, run),
+            SideTab::Console => console(ui, app),
+            SideTab::Properties => properties(ui, app),
+            SideTab::Laser => laser(ui, app, run),
+            SideTab::Materials => crate::matwin::materials_panel(ui, app),
+            SideTab::Camera => crate::dialogs::camera_panel(ui, app),
+            SideTab::Shapes => {}
+        });
     });
 }
 
@@ -161,66 +217,121 @@ fn layers(ui: &mut Ui, app: &mut App) {
         ui.label("Layers appear here when you draw. Each color in the bottom palette is a layer with its own speed and power.");
         return;
     }
+    let col = theme::colors(ui.visuals().dark_mode);
     let mut changed = false;
     let mut choose: Option<usize> = None;
-    // listed in burn order (top first); drag a layer by its handle to move it
+    let mut edit = false;
+    // listed in burn order (top first); drag a layer by its number to move it, or use the arrows
     let order = app.doc.layer_order();
-    let mut row_y: Vec<(f32, f32)> = Vec::new();
-    let grid = egui::Grid::new("cuts").striped(true).num_columns(5).spacing(vec2(8.0, 6.0)).show(ui, |ui| {
-        ui.label(RichText::new("Layer").strong());
-        ui.label(RichText::new("Mode").strong());
-        ui.label(RichText::new("Speed/Power").strong());
-        ui.label(RichText::new("Burn").strong()).on_hover_text("Include this layer in the job");
-        ui.label(RichText::new("Show").strong());
-        ui.end_row();
-        for (pos, &ci) in order.iter().enumerate() {
-            let c = &mut app.doc.cuts[ci];
-            let cur = app.current_layer == c.index;
-            let cell = ui.horizontal(|ui| {
-                ui.dnd_drag_source(egui::Id::unique(("layer_drag", pos)), pos, |ui| {
-                    // a grip of six dots
-                    let (r, _) = ui.allocate_exact_size(vec2(8.0, 14.0), Sense::hover());
-                    let dot = theme::colors(ui.visuals().dark_mode).weak;
-                    for (x, y) in [(2.0, 3.0), (6.0, 3.0), (2.0, 7.0), (6.0, 7.0), (2.0, 11.0), (6.0, 11.0)] {
-                        ui.painter().circle_filled(r.min + vec2(x, y), 1.1, dot);
+    let mut moved: Option<(usize, usize)> = None;
+    let here = order.iter().position(|ci| app.doc.cuts[*ci].index == app.current_layer);
+    ui.horizontal_top(|ui| {
+        let side = 26.0;
+        ui.vertical(|ui| {
+            ui.set_width(ui.available_width() - side - 8.0);
+            let mut row_y: Vec<(f32, f32)> = Vec::new();
+            let grid = egui::Frame::NONE.fill(col.bg).stroke(Stroke::new(1.0, col.border)).inner_margin(6).show(ui, |ui| {
+                ui.set_min_height(118.0);
+                ui.set_min_width(ui.available_width());
+                egui::Grid::new("cuts").num_columns(7).min_col_width(0.0).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
+                    for (name, tip) in [("#", "The layer's name"), ("Layer", "Drag to change the burn order (the top one burns first). Double-click for all of its settings"), ("Mode", "Cut along the lines, or fill shapes in"), ("Spd / Pwr", "Speed and highest power"), ("Output", "Send this layer to the laser"), ("Show", "Show this layer on the bed"), ("Air", "Air assist")] {
+                        ui.label(RichText::new(name).size(11.0).color(col.weak)).on_hover_text(tip);
+                    }
+                    ui.end_row();
+                    for (pos, &ci) in order.iter().enumerate() {
+                        let speed = app.settings.units;
+                        let c = &mut app.doc.cuts[ci];
+                        let cur = app.current_layer == c.index;
+                        let name = if c.name.chars().count() > 9 { format!("{}…", c.name.chars().take(8).collect::<String>()) } else { c.name.clone() };
+                        let first = ui.selectable_label(cur, name).on_hover_text(&c.name);
+                        let chip = ui
+                            .dnd_drag_source(egui::Id::unique(("layer_drag", pos)), pos, |ui| {
+                                crate::workbench::chip(ui, c.index, vec2(34.0, 18.0), false);
+                            })
+                            .response
+                            .interact(Sense::click())
+                            .on_hover_text("Click to choose, double-click for all settings, drag to change the burn order (top burns first)");
+                        for r in [&first, &chip] {
+                            if r.clicked() {
+                                choose = Some(c.index);
+                            }
+                            if r.double_clicked() {
+                                choose = Some(c.index);
+                                edit = true;
+                            }
+                        }
+                        row_y.push((first.rect.top() - 2.0, first.rect.bottom() + 2.0));
+                        let before = c.mode;
+                        egui::ComboBox::from_id_salt(("row_mode", c.index)).selected_text(c.mode.label()).width(78.0).truncate().show_ui(ui, |ui| {
+                            for m in CutMode::ALL {
+                                ui.selectable_value(&mut c.mode, m, m.label());
+                            }
+                        });
+                        if c.mode != before {
+                            c.material.clear();
+                            changed = true;
+                        }
+                        ui.label(format!("{} / {}", fmt_num(speed.round(c.speed)), fmt_num(c.max_power)));
+                        changed |= ui.checkbox(&mut c.output, "").changed();
+                        let mut show = !c.hide;
+                        if ui.checkbox(&mut show, "").changed() {
+                            c.hide = !show;
+                            changed = true;
+                        }
+                        changed |= ui.checkbox(&mut c.air_assist, "").changed();
+                        ui.end_row();
                     }
                 })
-                .response
-                .on_hover_text("Drag to change the burn order (top burns first)");
-                if swatch(ui, c.index, 16.0, cur).clicked() {
-                    choose = Some(c.index);
-                }
-                if ui.selectable_label(cur, &c.name).clicked() {
-                    choose = Some(c.index);
-                }
             });
-            row_y.push((cell.response.rect.top() - 3.0, cell.response.rect.bottom() + 3.0));
-            ui.label(c.mode.label());
-            ui.label(format!("{} / {}%", fmt_num(c.speed), fmt_num(c.max_power)));
-            changed |= ui.checkbox(&mut c.output, "").changed();
-            let mut show = !c.hide;
-            if ui.checkbox(&mut show, "").changed() {
-                c.hide = !show;
-                changed = true;
+            // dropping a dragged layer on a row puts it there
+            for (to, (y0, y1)) in row_y.iter().enumerate() {
+                let r = egui::Rect::from_x_y_ranges(grid.response.rect.x_range(), *y0..=*y1);
+                let resp = ui.interact(r, egui::Id::unique(("layer_drop", to)), Sense::hover());
+                if let Some(from) = resp.dnd_hover_payload::<usize>() {
+                    if *from != to {
+                        let y = if *from < to { r.bottom() } else { r.top() };
+                        ui.painter().hline(r.x_range(), y, Stroke::new(2.0, ACCENT));
+                    }
+                }
+                if let Some(from) = resp.dnd_release_payload::<usize>() {
+                    moved = Some((*from, to));
+                }
             }
-            ui.end_row();
-        }
+        });
+        // the buttons beside the list act on the chosen layer
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let idx = app.current_layer;
+            let known = here.is_some();
+            let b = |ui: &mut Ui, icon: Icon, on: bool, tip: &str| -> bool { ui.add_enabled_ui(on, |ui| icon_button(ui, icon, 16.0).on_hover_text(tip).clicked()).inner && on };
+            if b(ui, Icon::ArrowUp, here.is_some_and(|k| k > 0), "Burn this layer earlier") {
+                moved = here.map(|k| (k, k - 1));
+            }
+            if b(ui, Icon::ArrowDown, here.is_some_and(|k| k + 1 < order.len()), "Burn this layer later") {
+                moved = here.map(|k| (k, k + 1));
+            }
+            if b(ui, Icon::Copy, known, "Copy this layer's settings") {
+                app.cut_clip = app.doc.cut(idx).cloned();
+            }
+            if b(ui, Icon::Paste, known && app.cut_clip.is_some(), "Give this layer the copied settings") {
+                if let Some(clip) = app.cut_clip.clone() {
+                    app.checkpoint();
+                    let c = app.doc.cut_mut(idx);
+                    *c = CutSetting { index: c.index, name: c.name.clone(), priority: c.priority, ..clip };
+                    app.touch();
+                }
+            }
+            if b(ui, Icon::Delete, known, "Delete this layer and every shape on it (Undo brings them back)") {
+                let gone: Vec<usize> = app.doc.shapes.iter().enumerate().filter(|(_, s)| s.layer == idx).map(|(i, _)| i).collect();
+                app.checkpoint();
+                crate::ops::delete(&mut app.doc, &gone);
+                app.sel.clear();
+                app.doc.cuts.retain(|c| c.index != idx);
+                app.doc.sync_cuts();
+                app.touch();
+            }
+        });
     });
-    // dropping a dragged layer on a row puts it there
-    let mut moved: Option<(usize, usize)> = None;
-    for (to, (y0, y1)) in row_y.iter().enumerate() {
-        let r = egui::Rect::from_x_y_ranges(grid.response.rect.x_range(), *y0..=*y1);
-        let resp = ui.interact(r, egui::Id::unique(("layer_drop", to)), Sense::hover());
-        if let Some(from) = resp.dnd_hover_payload::<usize>() {
-            if *from != to {
-                let y = if *from < to { r.bottom() } else { r.top() };
-                ui.painter().hline(r.x_range(), y, Stroke::new(2.0, ACCENT));
-            }
-        }
-        if let Some(from) = resp.dnd_release_payload::<usize>() {
-            moved = Some((*from, to));
-        }
-    }
     if let Some((from, to)) = moved {
         app.checkpoint();
         app.doc.move_layer(from, to);
@@ -229,12 +340,87 @@ fn layers(ui: &mut Ui, app: &mut App) {
     if let Some(i) = choose {
         app.current_layer = i;
     }
-    ui.add_space(8.0);
+    if edit {
+        app.win_cut = true;
+    }
+    ui.add_space(4.0);
     let idx = app.current_layer;
     if app.doc.cut(idx).is_some() {
+        let before = app.doc.cut(idx).cloned();
+        let u = app.settings.units;
+        let c = app.doc.cut_mut(idx);
+        egui::Grid::new("cut_quick").num_columns(4).spacing(vec2(8.0, 6.0)).show(ui, |ui| {
+            ui.label("Speed");
+            ui.add_sized([92.0, 22.0], u.speed(&mut c.speed, 0.1, 2000.0, 1.0));
+            ui.label("Passes");
+            ui.add_sized([62.0, 22.0], crate::settings::num(&mut c.passes).range(1..=100));
+            ui.end_row();
+            ui.label("Max power");
+            ui.add_sized([92.0, 22.0], crate::settings::num(&mut c.max_power).range(0.0..=100.0).speed(0.5).max_decimals(1).suffix(" %"));
+            ui.label("Min power");
+            ui.add_sized([62.0, 22.0], crate::settings::num(&mut c.min_power).range(0.0..=100.0).speed(0.5).max_decimals(1).suffix(" %")).on_hover_text("Power at the slowest parts, such as corners");
+            ui.end_row();
+            if matches!(c.mode, CutMode::Fill | CutMode::FillLine | CutMode::OffsetFill | CutMode::Image) {
+                ui.label("Interval");
+                ui.add_sized([92.0, 22.0], u.len(&mut c.interval, 0.01, 5.0, 0.005).max_decimals(if u == crate::settings::Units::Mm { 3 } else { 5 })).on_hover_text("The distance between scan lines");
+                ui.end_row();
+            }
+        });
+        if ui.button("All settings…").on_hover_text("Everything about this layer: angle, overscan, kerf, tabs, material… (or double-click the layer)").clicked() {
+            app.win_cut = true;
+        }
+        changed |= settings_changed(app, idx, before);
+    }
+    if changed {
+        app.touch();
+    }
+    if !app.warnings.is_empty() {
         ui.separator();
+        ui.label(RichText::new("Notes from opening the project").strong());
+        for w in &app.warnings {
+            ui.label(RichText::new(format!("• {w}")).size(11.5));
+        }
+    }
+}
+
+/// Did a layer's settings change? If so (and not just its name), they no longer match the material they came
+/// from.
+fn settings_changed(app: &mut App, idx: usize, before: Option<CutSetting>) -> bool {
+    let after = app.doc.cut(idx).cloned();
+    if before.as_ref().map(|b| format!("{:?}", b)) == after.as_ref().map(|a| format!("{:?}", a)) {
+        return false;
+    }
+    let key = |c: &CutSetting| format!("{:?}", CutSetting { name: String::new(), ..c.clone() });
+    if let (Some(b), Some(a)) = (&before, &after) {
+        if !a.material.is_empty() && key(b) != key(a) {
+            app.doc.cut_mut(idx).material.clear();
+        }
+    }
+    true
+}
+
+/// The layer settings window (LightBurn's Cut Settings Editor): everything about the chosen layer.
+pub fn cut_window(ctx: &egui::Context, app: &mut App) {
+    if !app.win_cut {
+        return;
+    }
+    let mut open = app.doc.cut(app.current_layer).is_some();
+    let title = format!("Cut settings: {}", layer_name(app.current_layer));
+    egui::Window::new(title).id(egui::Id::unique("cut_window")).open(&mut open).resizable(false).default_pos([70.0, 190.0]).show(ctx, |ui| {
+        ui.set_width(400.0f32.min(crate::dialogs::fit_w(ctx)));
+        egui::ScrollArea::vertical().max_height(crate::dialogs::fit_h(ctx)).min_scrolled_height(crate::dialogs::fit_h(ctx)).show(ui, |ui| cut_settings(ui, app));
+    });
+    if !open {
+        app.win_cut = false;
+    }
+}
+
+fn cut_settings(ui: &mut Ui, app: &mut App) {
+    let mut changed = false;
+    let idx = app.current_layer;
+    if app.doc.cut(idx).is_some() {
         ui.horizontal(|ui| {
-            swatch(ui, idx, 18.0, false);
+            crate::workbench::chip(ui, idx, vec2(34.0, 20.0), false);
             ui.label(RichText::new(format!("{} settings", layer_name(idx))).strong());
         });
         // the material preset these settings came from, or apply one
@@ -373,7 +559,7 @@ fn layers(ui: &mut Ui, app: &mut App) {
                     .on_hover_text("Moves cuts outward on outer edges and inward on holes, so parts come out at their drawn size. Use half the width of the cut line (measure a test cut). A negative value does the opposite, for inlays.");
                 ui.end_row();
                 ui.label("Tabs");
-                ui.checkbox(&mut c.tabs.on, "").on_hover_text("Leave short uncut places on each closed shape so parts stay in the sheet until you snap them out. Tabs you place by hand (Laser → Cutting → Tabs) are always used.");
+                ui.checkbox(&mut c.tabs.on, "").on_hover_text("Leave short uncut places on each closed shape so parts stay in the sheet until you snap them out. Tabs you place by hand (Tools → Tabs) are always used.");
                 ui.end_row();
                 ui.label("Tab width");
                 ui.add(u.len(&mut c.tabs.width, 0.0, 20.0, 0.01)).on_hover_text("How long each tab is along the outline (also for tabs placed by hand)");
@@ -402,34 +588,89 @@ fn layers(ui: &mut Ui, app: &mut App) {
             ui.add(crate::settings::num(&mut c.frequency).range(1.0..=1_000_000.0).speed(100.0).suffix(" Hz")).on_hover_text("Pulse frequency, for fiber and PWM sources that use it");
             ui.end_row();
         });
-        let after = app.doc.cut(idx).cloned();
-        if before.as_ref().map(|b| format!("{:?}", b)) != after.as_ref().map(|a| format!("{:?}", a)) {
-            changed = true;
-            // settings changed by hand (not just the name) no longer match the material they came from
-            let key = |c: &CutSetting| format!("{:?}", CutSetting { name: String::new(), ..c.clone() });
-            if let (Some(b), Some(a)) = (&before, &after) {
-                if !a.material.is_empty() && key(b) != key(a) {
-                    app.doc.cut_mut(idx).material.clear();
-                }
-            }
-        }
+        changed |= settings_changed(app, idx, before);
     }
     if changed {
         app.touch();
     }
-    if !app.warnings.is_empty() {
-        ui.separator();
-        ui.label(RichText::new("Notes from opening the project").strong());
-        for w in &app.warnings {
-            ui.label(RichText::new(format!("• {w}")).size(11.5));
+}
+
+/// The selection's box as shown to the person: the chosen reference point, size and angle, in their units
+/// and counted the way the laser counts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoxEdit {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub rot: f64,
+}
+
+/// X / Y are the chosen reference point of the selection's box (bottom-left unless changed).
+fn anchor_at(app: &App, b: &BBox) -> P2 {
+    let [ax, ay] = app.settings.anchor;
+    p2(b.min.x + b.width() * ax as f64 / 2.0, b.min.y + b.height() * ay as f64 / 2.0)
+}
+
+impl BoxEdit {
+    pub fn of(app: &App) -> BoxEdit {
+        if app.sel.is_empty() {
+            return BoxEdit { x: 0.0, y: 0.0, w: 0.0, h: 0.0, rot: 0.0 };
         }
+        let f = app.settings.units.factor();
+        let bb = app.selection_box();
+        // shown the way the laser counts (Settings → Laser → Origin)
+        let p = crate::gcode::Axes::of(&app.settings.device, false).to_laser(anchor_at(app, &bb));
+        BoxEdit { x: p.x * f, y: p.y * f, w: bb.width() * f, h: bb.height() * f, rot: if app.sel.len() == 1 { app.doc.shapes[app.sel[0]].xform.rotation_deg() } else { 0.0 } }
+    }
+}
+
+/// Make the selection match the numbers typed (`old` is what was shown). `busy`: still being dragged, so it
+/// all counts as one step to undo.
+pub fn apply_box(app: &mut App, old: &BoxEdit, new: &BoxEdit, busy: bool) {
+    let f = app.settings.units.factor();
+    let bb = app.selection_box();
+    let axes = crate::gcode::Axes::of(&app.settings.device, false);
+    let (mut w, mut h) = (new.w, new.h);
+    let moved = new.x != old.x || new.y != old.y;
+    let mut resized = w != old.w || h != old.h;
+    // (both changed at once, as with two typed percentages: leave them as typed)
+    if resized && app.lock_aspect && old.w > 0.0 && old.h > 0.0 {
+        if h == old.h {
+            h = old.h * w / old.w;
+        } else if w == old.w {
+            w = old.w * h / old.h;
+        }
+    }
+    resized = resized && bb.width() > 0.0 && bb.height() > 0.0;
+    if moved || resized || new.rot != old.rot {
+        if !app.canvas.prop_drag {
+            app.checkpoint();
+            app.canvas.prop_drag = busy;
+        }
+        let sel = app.sel.clone();
+        if resized {
+            // resize from the reference point, so it stays put
+            let t = Xform::about(anchor_at(app, &bb), Xform::scale((w / f) / bb.width().max(1e-9), (h / f) / bb.height().max(1e-9)));
+            crate::ops::transform_selection(&mut app.doc, &sel, t);
+        }
+        if new.rot != old.rot {
+            // around the chosen point (the middle unless changed in Properties)
+            let pivot = if app.rotate_about == [1, 1] { bb.center() } else { crate::gcode::anchor_point(&bb, app.rotate_about) };
+            crate::ops::transform_selection(&mut app.doc, &sel, Xform::about(pivot, Xform::rotate((new.rot - old.rot).to_radians())));
+        }
+        if moved {
+            let now_at = anchor_at(app, &app.selection_box());
+            let to = axes.to_bed(p2(new.x / f, new.y / f));
+            crate::ops::transform_selection(&mut app.doc, &sel, Xform::translate(to.x - now_at.x, to.y - now_at.y));
+        }
+        app.touch();
     }
 }
 
 fn properties(ui: &mut Ui, app: &mut App) {
     app.canvas.font_hover = None;
     let u = app.settings.units;
-    let f = u.factor();
     if app.sel.is_empty() {
         ui.label(RichText::new("Select a shape to see its size, position and options.").italics());
         ui.add_space(8.0);
@@ -437,21 +678,8 @@ fn properties(ui: &mut Ui, app: &mut App) {
         ui.label(app.tool.hint());
         return;
     }
-    let bb = app.selection_box();
-    // X / Y are the chosen reference point of the selection's box (bottom-left unless changed)
-    let [ax, ay] = app.settings.anchor;
-    let anchor_of = |b: &BBox| p2(b.min.x + b.width() * ax as f64 / 2.0, b.min.y + b.height() * ay as f64 / 2.0);
-    let ap = anchor_of(&bb);
-    // shown the way the laser counts (Settings → Laser → Origin)
-    let axes = crate::gcode::Axes::of(&app.settings.device, false);
-    let shown = axes.to_laser(ap);
-    let mut cx = shown.x * f;
-    let mut cy = shown.y * f;
-    let mut w = bb.width() * f;
-    let mut h = bb.height() * f;
-    let (ocx, ocy, ow, oh) = (cx, cy, w, h);
-    let mut rot = if app.sel.len() == 1 { app.doc.shapes[app.sel[0]].xform.rotation_deg() } else { 0.0 };
-    let orot = rot;
+    let old = BoxEdit::of(app);
+    let mut now = old;
     ui.label(RichText::new(if app.sel.len() == 1 { app.doc.shapes[app.sel[0]].display_name() } else { format!("{} shapes", app.sel.len()) }).strong());
     // part of an array: say so, and offer to change it
     if let Some(ai) = app.sel.iter().find_map(|i| app.doc.shapes.get(*i).and_then(|s| crate::relations::array_of(&app.doc, s.id))) {
@@ -473,19 +701,19 @@ fn properties(ui: &mut Ui, app: &mut App) {
     egui::Grid::new("xf").num_columns(2).spacing(vec2(6.0, 6.0)).show(ui, |ui| {
         let sfx = format!(" {}", u.suffix());
         ui.label("X");
-        any_drag |= num_field(ui, "px", &mut cx, step, &sfx, None);
+        any_drag |= num_field(ui, "px", &mut now.x, step, &sfx, None);
         ui.end_row();
         ui.label("Y");
-        any_drag |= num_field(ui, "py", &mut cy, step, &sfx, None);
+        any_drag |= num_field(ui, "py", &mut now.y, step, &sfx, None);
         ui.end_row();
         ui.label("W");
-        any_drag |= num_field(ui, "pw", &mut w, step, &sfx, Some(0.001));
+        any_drag |= num_field(ui, "pw", &mut now.w, step, &sfx, Some(0.001));
         ui.end_row();
         ui.label("H");
-        any_drag |= num_field(ui, "ph", &mut h, step, &sfx, Some(0.001));
+        any_drag |= num_field(ui, "ph", &mut now.h, step, &sfx, Some(0.001));
         ui.end_row();
         ui.label("Rotate");
-        any_drag |= num_field(ui, "pr", &mut rot, 15.0, "°", None);
+        any_drag |= num_field(ui, "pr", &mut now.rot, 15.0, "°", None);
         ui.end_row();
         ui.label("");
         ui.checkbox(&mut app.lock_aspect, "Lock ratio");
@@ -518,40 +746,7 @@ fn properties(ui: &mut Ui, app: &mut App) {
         }
     });
     ui.label(RichText::new("Use − / +, the mouse wheel, or ↑ ↓ (Shift = ×10, Ctrl = ÷10)").size(10.5).color(theme::colors(ui.visuals().dark_mode).weak));
-    let moved = cx != ocx || cy != ocy;
-    let mut resized = w != ow || h != oh;
-    if resized && app.lock_aspect && ow > 0.0 && oh > 0.0 {
-        if w != ow {
-            h = oh * w / ow;
-        } else {
-            w = ow * h / oh;
-        }
-    }
-    resized = resized && bb.width() > 0.0 && bb.height() > 0.0;
-    if moved || resized || rot != orot {
-        if !app.canvas.prop_drag {
-            app.checkpoint();
-            app.canvas.prop_drag = any_drag;
-        }
-        let c = bb.center();
-        let sel = app.sel.clone();
-        if resized {
-            // resize from the reference point, so it stays put
-            let t = Xform::about(ap, Xform::scale((w / f) / bb.width().max(1e-9), (h / f) / bb.height().max(1e-9)));
-            crate::ops::transform_selection(&mut app.doc, &sel, t);
-        }
-        if rot != orot {
-            // around the chosen point (the middle unless changed below)
-            let pivot = if app.rotate_about == [1, 1] { c } else { crate::gcode::anchor_point(&bb, app.rotate_about) };
-            crate::ops::transform_selection(&mut app.doc, &sel, Xform::about(pivot, Xform::rotate((rot - orot).to_radians())));
-        }
-        if moved {
-            let now_at = anchor_of(&app.selection_box());
-            let to = axes.to_bed(p2(cx / f, cy / f));
-            crate::ops::transform_selection(&mut app.doc, &sel, Xform::translate(to.x - now_at.x, to.y - now_at.y));
-        }
-        app.touch();
-    }
+    apply_box(app, &old, &now, any_drag);
     if !any_drag && !ui.input(|i| i.pointer.any_down()) {
         app.canvas.prop_drag = false;
     }
@@ -763,7 +958,7 @@ fn properties(ui: &mut Ui, app: &mut App) {
                         redraw = true;
                     }
                 });
-                ui.label(RichText::new("To change the warp, choose Warp (Modify tab) with this text selected.").size(11.0).weak());
+                ui.label(RichText::new("To change the warp, choose Tools → Warp with this text selected.").size(11.0).weak());
             }
             if redraw {
                 *backup = None;
@@ -888,7 +1083,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     // job summary / preview
     if app.preview_on {
         if app.job.is_none() {
-            app.job = Some(crate::gcode::build_job(&app.doc, &app.settings.device, None));
+            app.job = Some(app.design_job());
         }
         if let Some(job) = &app.job {
             ui.label(RichText::new("Preview").strong());
@@ -920,72 +1115,164 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
                 if ui.button("Close preview").clicked() {
                     app.preview_on = false;
                 }
-                if ui.button("Save G-code…").clicked() {
+                if ui.button(format!("{}…", app.job_file_label())).clicked() {
                     run.push(Action::ExportGcode);
                 }
             });
         }
         ui.separator();
     }
-    ui.label(RichText::new("Laser").strong());
-    let dev = &mut app.settings.device;
-    if dev.controller == crate::gcode::Controller::Ruida {
-        ui.horizontal(|ui| {
-            ui.label("Ruida IP");
-            ui.add(egui::TextEdit::singleline(&mut dev.ip).hint_text("192.168.1.100").desired_width(130.0));
+    use crate::gcode::{Controller, Family};
+    let kind = app.settings.device.controller;
+    let live = app.live_control();
+    status_line(ui, app);
+    let (sent, total) = app.laser.progress;
+    let now = ui.input(|i| i.time);
+    if let Some((est, elapsed, remaining, frac)) = crate::app::job_timing(app, now) {
+        let done = total > 0 && sent >= total;
+        ui.add(egui::ProgressBar::new(frac as f32).text(format!("{:.0}%", frac * 100.0)));
+        egui::Grid::new("job_time").num_columns(2).spacing(vec2(10.0, 2.0)).show(ui, |ui| {
+            ui.label("Estimated");
+            ui.label(fmt_time(est));
+            ui.end_row();
+            ui.label("Elapsed time");
+            ui.label(fmt_time(elapsed));
+            ui.end_row();
+            ui.label("Remaining");
+            ui.label(if done { "finishing…".to_string() } else { format!("about {}", fmt_time(remaining)) });
+            ui.end_row();
         });
-        ui.label(RichText::new("Start sends the job over the network (UDP 50200). Save G-code makes an .rd file for a USB stick.").size(11.0).color(col.weak));
-        return;
+        if done && app.laser.state.starts_with("Idle") {
+            app.job_finished_after = Some(elapsed);
+            app.job_started = None;
+        }
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+    } else if let Some(t) = app.job_finished_after {
+        ui.label(RichText::new(format!("Last job finished in {}", fmt_time(t))).color(Color32::from_rgb(70, 200, 110)));
+    } else if total > 0 {
+        ui.add(egui::ProgressBar::new(sent as f32 / total as f32).text(format!("{sent} / {total} lines")));
     }
-    if dev.controller == crate::gcode::Controller::EzCad2 {
-        ui.label(format!("{} galvo, {} {} lens, over USB", dev.galvo.source.label(), crate::geom::fmt_num(app.settings.units.round(dev.galvo.lens)), app.settings.units.suffix()));
-        #[cfg(not(usb_lasers))]
-        ui.colored_label(egui::Color32::from_rgb(230, 150, 60), "USB lasers aren't supported on this system yet.");
-        #[cfg(usb_lasers)]
-        {
-            if let Some(r) = &app.usb_job {
-                let p = r.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
-                ui.add(egui::ProgressBar::new(p).text(if p < 1.0 { format!("Sending {:.0}%", p * 100.0) } else { "Working…".to_string() }));
+    #[cfg(usb_lasers)]
+    if let Some(r) = &app.usb_job {
+        let p = r.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
+        ui.add(egui::ProgressBar::new(p).text(if p < 1.0 { format!("Sending {:.0}%", p * 100.0) } else { "Working…".to_string() }));
+    }
+    // the three that run the laser, large and in their own colors
+    let w = ((ui.available_width() - 16.0) / 3.0).max(60.0);
+    ui.horizontal(|ui| {
+        for (a, name, fill, ink) in [(Action::LaserPause, if app.laser.state.starts_with("Hold") { "Resume" } else { "Pause" }, theme::PAUSE, Color32::from_rgb(43, 29, 0)), (Action::LaserStop, "Stop", theme::STOP, Color32::WHITE), (Action::LaserStart, "Start", theme::START, Color32::WHITE)] {
+            let on = app.enabled(a);
+            let b = if on { egui::Button::new(RichText::new(name).strong().size(15.0).color(ink)).fill(fill) } else { egui::Button::new(RichText::new(name).size(15.0)) };
+            let r = ui.add_enabled(on, b.min_size(vec2(w, 38.0))).on_hover_text(app.tooltip(a));
+            let r = if !live && a != Action::LaserStart { r.on_disabled_hover_text("Doesn't work with Ruida lasers yet. Use the laser's own control panel") } else { r };
+            if r.clicked() {
+                run.push(a);
             }
+        }
+    });
+    if kind == Controller::Ruida {
+        ui.label(RichText::new("LaserCraft can't pause or stop a Ruida laser yet. Stop it at its own control panel.").strong().color(if ui.visuals().dark_mode { Color32::from_rgb(255, 150, 140) } else { theme::STOP }));
+    }
+    ui.horizontal(|ui| {
+        for a in [Action::LaserFrame, Action::LaserHome, Action::ExportGcode] {
+            let r = ui.add_enabled(app.enabled(a), egui::Button::new(app.label(a)).min_size(vec2(w, 26.0))).on_hover_text(app.tooltip(a));
+            let r = if !live && a != Action::ExportGcode { r.on_disabled_hover_text("Doesn't work with Ruida lasers yet") } else { r };
+            if r.clicked() {
+                run.push(a);
+            }
+        }
+    });
+    // (other lasers always burn at the design's position on the bed)
+    if kind.family() == Family::GCode {
+        job_start(ui, app);
+    }
+    ui.horizontal(|ui| {
+        if ui.checkbox(&mut app.cut_selected, "Cut Selected Graphics").on_hover_text("Send only the shapes that are selected (also for Preview and saved job files)").changed() {
+            app.job = None;
+        }
+        ui.menu_button("Optimization Settings", |ui| {
+            let o = &mut app.settings.device.opt;
+            let mut save = ui.checkbox(&mut o.reduce_travel, "Reduce travel moves").on_hover_text("Go to the nearest shape next").changed();
+            save |= ui.checkbox(&mut o.inner_first, "Cut inner shapes first").changed();
+            save |= ui.checkbox(&mut o.best_direction, "Choose best direction").on_hover_text("Open lines from either end").changed();
+            save |= ui.checkbox(&mut o.best_start, "Choose best starting point").on_hover_text("Closed shapes").changed();
+            if save {
+                app.job = None;
+                app.save_settings(ui.input(|i| i.time));
+            }
+        })
+        .response
+        .on_hover_text("The order shapes on the same layer are cut in");
+    });
+    if app.cut_selected && app.sel.is_empty() {
+        ui.label(RichText::new("Nothing is selected, so there's nothing to cut.").size(11.0).color(col.weak));
+    }
+    ui.separator();
+    ui.horizontal(|ui| {
+        if ui.button("Devices").on_hover_text("Choose the laser's controller, work area and origin").clicked() {
+            app.win_settings = true;
+        }
+        ui.label(format!("{} · {} × {} mm", app.settings.device.name, fmt_num(app.settings.device.width), fmt_num(app.settings.device.height)));
+    });
+    match kind {
+        Controller::Ruida => {
             ui.horizontal(|ui| {
-                for (a, label, tip) in [
-                    (Action::LaserFrame, "Frame", "Trace the job's outline with the red pointer"),
-                    (Action::LaserStart, "Start", "Mark the job"),
-                    (Action::LaserStop, "Stop", "Stop marking or framing"),
-                ] {
-                    if ui.button(label).on_hover_text(tip).clicked() {
-                        run.push(a);
-                    }
+                ui.label("Ruida IP address");
+                let r = ui.add(egui::TextEdit::singleline(&mut app.settings.device.ip).hint_text("192.168.1.100").desired_width(130.0));
+                if r.lost_focus() {
+                    app.save_settings(ui.input(|i| i.time));
                 }
             });
+            ui.label(RichText::new("Start sends the job over the network (UDP 50200) and the laser runs it. Save RD File makes a file for a USB stick.").size(11.0).color(col.weak));
         }
-        ui.label(RichText::new("The work area is the lens field. Layer speed, power and frequency (Hz) are used. Set the source, lens, orientation and correction file in Settings. Not yet tested on a real machine: start at low power.").size(11.0).color(col.weak));
-        return;
-    }
-    if dev.controller == crate::gcode::Controller::K40Nano {
-        ui.label(format!("K40 with a {} board, over USB", dev.board));
-        #[cfg(not(usb_lasers))]
-        ui.colored_label(egui::Color32::from_rgb(230, 150, 60), "USB lasers aren't supported on this system yet; Save G-code still makes .egv files.");
-        #[cfg(usb_lasers)]
-        {
-            if let Some(r) = &app.usb_job {
-                let p = r.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
-                ui.add(egui::ProgressBar::new(p).text(if p < 1.0 { format!("Sending {:.0}%", p * 100.0) } else { "Burning…".to_string() }));
-            }
+        Controller::EzCad2 => {
+            let g = &app.settings.device.galvo;
+            ui.label(format!("{} galvo, {} {} lens, over USB", g.source.label(), fmt_num(app.settings.units.round(g.lens)), app.settings.units.suffix()));
+            #[cfg(not(usb_lasers))]
+            ui.colored_label(egui::Color32::from_rgb(200, 110, 20), "USB lasers aren't supported on this system yet.");
+            ui.label(RichText::new("The work area is the lens field. Layer speed, power and frequency (Hz) are used. Set the source, lens, orientation and correction file in Settings. Not yet tested on a real machine: start at low power.").size(11.0).color(col.weak));
+        }
+        Controller::K40Nano => {
             ui.horizontal(|ui| {
-                for (a, label) in [(Action::LaserHome, "Home"), (Action::LaserFrame, "Frame"), (Action::LaserStart, "Start"), (Action::LaserStop, "Stop")] {
-                    if ui.button(label).clicked() {
-                        run.push(a);
-                    }
-                }
+                ui.label(format!("K40 with a {} board, over USB", app.settings.device.board));
+                #[cfg(usb_lasers)]
                 if ui.button("Unlock rail").on_hover_text("Let the head be moved by hand").clicked() {
                     app.usb_job = Some(crate::k40::usb::command("IS2P", "Rail unlocked: the head can be moved by hand".into()));
                 }
             });
+            #[cfg(not(usb_lasers))]
+            ui.colored_label(egui::Color32::from_rgb(200, 110, 20), "USB lasers aren't supported on this system yet; Save EGV File still works.");
+            ui.label(RichText::new("Home before the first job: jobs start from the back-left corner. Set the power with the knob on the laser; layer speeds are used, layer power isn't.").size(11.0).color(col.weak));
         }
-        ui.label(RichText::new("Home before the first job: jobs start from the back-left corner. Set the power with the knob on the laser; layer speeds are used, layer power isn't. Save G-code makes an .egv file.").size(11.0).color(col.weak));
-        return;
+        _ if kind.family() == Family::GCode => connection(ui, app),
+        _ => {}
     }
+}
+
+/// A colored dot and what the laser says it's doing.
+fn status_line(ui: &mut Ui, app: &App) {
+    let col = theme::colors(ui.visuals().dark_mode);
+    let green = if ui.visuals().dark_mode { Color32::from_rgb(70, 200, 110) } else { Color32::from_rgb(20, 120, 60) };
+    let (text, on) = if app.net_job.is_some() {
+        ("Sending the job…".to_string(), true)
+    } else if has_console(app) {
+        let l = &app.laser;
+        (if l.connected { format!("{}   X {:.2}  Y {:.2}", l.state, l.reported.0, l.reported.1) } else { l.state.clone() }, l.connected)
+    } else if app.settings.device.controller == crate::gcode::Controller::Ruida {
+        (if app.settings.device.ip.trim().is_empty() { "No network address yet".to_string() } else { format!("Sends to {}", app.settings.device.ip.trim()) }, false)
+    } else {
+        ("Opened for each job".to_string(), false)
+    };
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+        ui.painter().circle_filled(r.center(), 4.5, if on { green } else { col.weak });
+        ui.label(RichText::new(text).color(if on { green } else { col.weak }));
+    });
+}
+
+/// The serial port, speed and Connect button of a G-code laser.
+fn connection(ui: &mut Ui, app: &mut App) {
+    let dev = &mut app.settings.device;
     ui.horizontal(|ui| {
         ui.label("Port");
         #[cfg(not(target_arch = "wasm32"))]
@@ -1039,41 +1326,21 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
             }
         }
     });
-    let state_color = if app.laser.connected { Color32::from_rgb(70, 200, 110) } else { col.weak };
-    ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-        ui.painter().circle_filled(r.center(), 5.0, state_color);
-        ui.label(RichText::new(format!("{}   X {:.2}  Y {:.2}", app.laser.state, app.laser.reported.0, app.laser.reported.1)).color(state_color));
-    });
-    let (sent, total) = app.laser.progress;
-    let now = ui.input(|i| i.time);
-    if let Some((est, elapsed, remaining, frac)) = crate::app::job_timing(app, now) {
-        let done = total > 0 && sent >= total;
-        ui.add(egui::ProgressBar::new(frac as f32).text(format!("{:.0}%", frac * 100.0)));
-        egui::Grid::new("job_time").num_columns(2).spacing(vec2(10.0, 2.0)).show(ui, |ui| {
-            ui.label("Estimated");
-            ui.label(fmt_time(est));
-            ui.end_row();
-            ui.label("Elapsed time");
-            ui.label(fmt_time(elapsed));
-            ui.end_row();
-            ui.label("Remaining");
-            ui.label(if done { "finishing…".to_string() } else { format!("about {}", fmt_time(remaining)) });
-            ui.end_row();
-        });
-        if done && app.laser.state.starts_with("Idle") {
-            app.job_finished_after = Some(elapsed);
-            app.job_started = None;
-        }
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-    } else if let Some(t) = app.job_finished_after {
-        ui.label(RichText::new(format!("Last job finished in {}", fmt_time(t))).color(Color32::from_rgb(70, 200, 110)));
-    } else if total > 0 {
-        ui.add(egui::ProgressBar::new(sent as f32 / total as f32).text(format!("{sent} / {total} lines")));
+}
+
+/// Move the head by hand, and set where jobs start from.
+fn move_panel(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
+    app.laser.poll();
+    let col = theme::colors(ui.visuals().dark_mode);
+    status_line(ui, app);
+    if !has_console(app) {
+        let ruida = app.settings.device.controller == crate::gcode::Controller::Ruida;
+        ui.label(if ruida { "LaserCraft can't move a Ruida laser's head yet. Use the arrow keys on the laser's own control panel." } else { "Moving the head from here works with G-code lasers." });
+        return;
     }
-    ui.add_space(4.0);
-    // jog pad
-    ui.label(RichText::new("Move").strong());
+    if !app.laser.connected {
+        ui.label(RichText::new("Connect in the Laser panel first.").color(col.weak));
+    }
     let step = app.jog_step;
     let mut jog: Option<(f64, f64)> = None;
     egui::Grid::new("jog").spacing(vec2(4.0, 4.0)).show(ui, |ui| {
@@ -1111,27 +1378,6 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         let now = ui.input(|i| i.time);
         app.send_gcode(vec![format!("$J=G91 G21 X{dx:.3} Y{dy:.3} F3000")], now);
     }
-    job_start(ui, app);
-    // Frame (nothing burns) kept apart from the controls that fire the laser
-    ui.horizontal(|ui| {
-        let a = Action::LaserFrame;
-        if ui.add_enabled(app.enabled(a), egui::Button::new(a.label())).on_hover_text(app.tooltip(a)).clicked() {
-            run.push(a);
-        }
-        ui.add_space(10.0);
-        ui.separator();
-        ui.add_space(10.0);
-        for a in [Action::LaserStart, Action::LaserPause, Action::LaserStop] {
-            let b = if a == Action::LaserStart {
-                egui::Button::new(RichText::new("Start").strong().color(Color32::WHITE)).fill(Color32::from_rgb(200, 70, 30))
-            } else {
-                egui::Button::new(a.label())
-            };
-            if ui.add_enabled(app.enabled(a), b).on_hover_text(app.tooltip(a)).clicked() {
-                run.push(a);
-            }
-        }
-    });
     ui.horizontal(|ui| {
         if ui.button("Set origin here").on_hover_text("G92 X0 Y0: jobs start from where the head is now. LaserCraft still keeps them on the bed if the laser was homed first.").clicked() {
             app.set_origin_here(ui.input(|i| i.time));
@@ -1145,9 +1391,12 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
             app.laser.send(Cmd::Send(vec!["$X".into()]));
         }
     });
-    ui.separator();
-    ui.label(RichText::new("Console").strong());
-    egui::ScrollArea::vertical().id_salt("console").max_height(140.0).stick_to_bottom(true).show(ui, |ui| {
+}
+
+/// What the laser says, and a line to type commands to it.
+fn console(ui: &mut Ui, app: &mut App) {
+    app.laser.poll();
+    egui::ScrollArea::vertical().id_salt("console").max_height((ui.available_height() - 34.0).max(80.0)).stick_to_bottom(true).show(ui, |ui| {
         for l in &app.laser.console {
             ui.label(RichText::new(l).monospace().size(11.0));
         }
@@ -1223,56 +1472,7 @@ fn job_start(ui: &mut Ui, app: &mut App) {
     }
 }
 
-pub fn bottom_bar(ui: &mut Ui, app: &mut App) {
-    let col = theme::colors(ui.visuals().dark_mode);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 3.0;
-        let size = if ui.available_width() < 900.0 { 16.0 } else { 20.0 };
-        egui::ScrollArea::horizontal().id_salt("palette").max_width(ui.available_width() - 460.0).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                for l in 0..COLOR_LAYERS + 2 {
-                    let resp = swatch(ui, l, size, app.current_layer == l);
-                    if l >= COLOR_LAYERS {
-                        ui.painter().text(resp.rect.center(), egui::Align2::CENTER_CENTER, layer_name(l), egui::FontId::proportional(9.0), Color32::BLACK);
-                    }
-                    let resp = resp.on_hover_text(format!("{} — click to put the selection on this layer", layer_name(l)));
-                    if resp.clicked() {
-                        app.assign_layer(l);
-                    }
-                }
-            });
-        });
-        // right to left: the snap buttons sit at the far right so they never move; the zoom and the cursor
-        // position (which comes and goes) are to their left
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let mut sg = app.settings.snap_grid;
-            if ui.toggle_value(&mut sg, "Grid snap").changed() {
-                app.settings.snap_grid = sg;
-            }
-            let mut sp = app.settings.snap_points;
-            if ui.toggle_value(&mut sp, "Smart guides").on_hover_text("Snap to endpoints, midpoints and centers; line up horizontally/vertically with points you rest on; parallel/perpendicular to lines you rest on").changed() {
-                app.settings.snap_points = sp;
-            }
-            ui.label(RichText::new(format!("{:.0}%", app.view.zoom / 3.78 * 100.0)).color(col.weak)).on_hover_text("Zoom (100% ≈ real size on a 96 DPI screen)");
-            let u = app.settings.units;
-            if let Some(w) = app.canvas.hover_world {
-                // counted from the laser's zero (Settings → Laser → Origin)
-                let w = crate::gcode::Axes::of(&app.settings.device, false).to_laser(w);
-                ui.label(RichText::new(format!("X {:>8.2}  Y {:>8.2} {}", w.x * u.factor(), w.y * u.factor(), u.suffix())).monospace().color(col.weak));
-            }
-        });
-    });
-    ui.horizontal(|ui| {
-        let now = ui.input(|i| i.time);
-        if let Some((_, elapsed, remaining, frac)) = crate::app::job_timing(app, now) {
-            ui.label(RichText::new(format!("Burning {:.0}% · {} elapsed · about {} left", frac * 100.0, fmt_time(elapsed), fmt_time(remaining))).size(11.5).color(ACCENT));
-            ui.separator();
-        }
-        ui.label(RichText::new(app.tool.hint()).size(11.5).color(col.weak));
-    });
-}
-
-/// Project tabs along the bottom edge (like Onshape). Returns a tab to close, if asked.
+/// Project tabs above the bed. Returns a tab to close, if asked.
 pub fn project_tabs(ui: &mut Ui, app: &mut App) -> Option<usize> {
     let col = theme::colors(ui.visuals().dark_mode);
     let mut switch = None;
@@ -1285,8 +1485,8 @@ pub fn project_tabs(ui: &mut Ui, app: &mut App) -> Option<usize> {
             let (name, dirty) = app.tab_title(i);
             let active = i == app.active_tab;
             let text = format!("{}{}", if dirty { "• " } else { "" }, name);
-            let fill = if active { col.bed } else { col.panel };
-            egui::Frame::NONE.fill(fill).corner_radius(egui::CornerRadius { nw: 0, ne: 0, sw: 6, se: 6 }).stroke(Stroke::new(1.0, if active { ACCENT } else { col.border })).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
+            let fill = if active { col.bar } else { col.head };
+            egui::Frame::NONE.fill(fill).corner_radius(egui::CornerRadius { nw: 5, ne: 5, sw: 0, se: 0 }).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     // renaming happens right in the tab: Rename… (right-click) or double-click turns the name into a
                     // text box; Enter or clicking elsewhere keeps it, Escape cancels
@@ -1357,12 +1557,12 @@ pub fn project_tabs(ui: &mut Ui, app: &mut App) -> Option<usize> {
     close
 }
 
-fn icon_button(ui: &mut Ui, icon: Icon, size: f32) -> egui::Response {
+pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(size + 6.0, size + 6.0), Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(r, 4.0, theme::colors(ui.visuals().dark_mode).hover);
     }
-    crate::icons::paint(ui.painter(), r.shrink(3.0), icon, &crate::ribbon::pal(ui, false, true));
+    crate::icons::paint(ui.painter(), r.shrink(3.0), icon, &crate::toolbar::pal(ui, false, true));
     resp
 }
 
@@ -1370,7 +1570,7 @@ fn jog_button(ui: &mut Ui, icon: Icon) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(44.0, 34.0), Sense::click());
     let c = theme::colors(ui.visuals().dark_mode);
     ui.painter().rect_filled(r, 6.0, if resp.hovered() { c.hover } else { ui.visuals().widgets.inactive.bg_fill });
-    crate::icons::paint(ui.painter(), egui::Rect::from_center_size(r.center(), vec2(20.0, 20.0)), icon, &crate::ribbon::pal(ui, false, true));
+    crate::icons::paint(ui.painter(), egui::Rect::from_center_size(r.center(), vec2(20.0, 20.0)), icon, &crate::toolbar::pal(ui, false, true));
     resp
 }
 
@@ -1437,7 +1637,7 @@ fn long_len(u: crate::settings::Units, mm: f64) -> String {
 
 /// A small 3 × 3 grid of dots to choose a point of a box. `what` says what it's for, with `{}` for the
 /// point's name. True when changed.
-fn anchor_picker(ui: &mut Ui, anchor: &mut [u8; 2], what: &str) -> bool {
+pub fn anchor_picker(ui: &mut Ui, anchor: &mut [u8; 2], what: &str) -> bool {
     let size = 13.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(size * 3.0, size * 3.0), Sense::click());
     let col = theme::colors(ui.visuals().dark_mode);
@@ -1458,4 +1658,82 @@ fn anchor_picker(ui: &mut Ui, anchor: &mut [u8; 2], what: &str) -> bool {
     let names = [["bottom-left", "left middle", "top-left"], ["bottom middle", "center", "top middle"], ["bottom-right", "right middle", "top-right"]];
     resp.on_hover_text(format!("{}. Click a dot to change.", what.replace("{}", names[anchor[0] as usize][anchor[1] as usize])));
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gcode::Controller;
+
+    fn app_with(shapes: &[(f64, f64, usize)]) -> App {
+        let mut app = App::new(crate::settings::Settings::default());
+        for (x, y, layer) in shapes {
+            app.doc.shapes.push(Shape::new(ShapeKind::Rect { w: 20.0, h: 10.0, cr: 0.0 }, Xform::translate(*x, *y), *layer));
+        }
+        app.doc.sync_cuts();
+        app
+    }
+
+    #[test]
+    fn typed_numbers_change_the_selection_and_undo_in_one_step() {
+        let mut app = app_with(&[(50.0, 40.0, 0)]);
+        app.sel = vec![0];
+        app.lock_aspect = true;
+        let old = BoxEdit::of(&app);
+        assert!((old.x - 40.0).abs() < 1e-9 && (old.y - 35.0).abs() < 1e-9 && (old.w - 20.0).abs() < 1e-9);
+        // wider, keeping the proportions, from the bottom-left corner
+        apply_box(&mut app, &old, &BoxEdit { w: 40.0, ..old }, false);
+        let b = app.selection_box();
+        assert!((b.width() - 40.0).abs() < 1e-6 && (b.height() - 20.0).abs() < 1e-6 && (b.min.x - 40.0).abs() < 1e-6 && (b.min.y - 35.0).abs() < 1e-6);
+        assert_eq!(app.undo.len(), 1);
+        // moved
+        let old = BoxEdit::of(&app);
+        apply_box(&mut app, &old, &BoxEdit { x: 0.0, ..old }, false);
+        assert!(app.selection_box().min.x.abs() < 1e-6);
+        // nothing typed: nothing to undo
+        let n = app.undo.len();
+        let old = BoxEdit::of(&app);
+        apply_box(&mut app, &old, &old.clone(), false);
+        assert_eq!(app.undo.len(), n);
+    }
+
+    #[test]
+    fn cut_selected_sends_only_the_selection() {
+        let mut app = app_with(&[(50.0, 40.0, 0), (150.0, 100.0, 0)]);
+        let all = app.machine_job();
+        app.cut_selected = true;
+        app.sel = vec![1];
+        let one = app.machine_job();
+        assert!((one.cut_length - all.cut_length / 2.0).abs() < 0.01, "{} of {}", one.cut_length, all.cut_length);
+        assert!(one.moves.iter().filter(|m| m.power > 0.0).all(|m| m.to.x > 100.0), "only the second shape");
+        assert!(app.enabled(Action::LaserStart));
+        // with nothing selected there's nothing to send
+        app.sel.clear();
+        assert!(!app.enabled(Action::LaserStart) && !app.enabled(Action::ExportGcode) && !app.enabled(Action::Preview));
+    }
+
+    #[test]
+    fn a_ruida_offers_only_what_works() {
+        let mut app = app_with(&[(50.0, 40.0, 0)]);
+        app.laser.connected = true;
+        for a in [Action::LaserStop, Action::LaserPause, Action::LaserHome, Action::LaserFrame] {
+            assert!(app.enabled(a), "{a:?} with a connected G-code laser");
+        }
+        app.settings.device.controller = Controller::Ruida;
+        for a in [Action::LaserStop, Action::LaserPause, Action::LaserHome, Action::LaserFrame, Action::LaserConnect] {
+            assert!(!app.enabled(a), "{a:?} does nothing on a Ruida, so it can't be pressed");
+        }
+        assert!(app.enabled(Action::LaserStart) && app.enabled(Action::ExportGcode));
+        assert_eq!(app.label(Action::ExportGcode), "Save RD File");
+        assert!(!has_console(&app));
+    }
+
+    #[test]
+    fn light_is_the_default_and_dark_is_remembered() {
+        use crate::settings::{Settings, Theme};
+        assert!(Settings::default().theme == Theme::Light);
+        assert!(Settings::from_json(&serde_json::json!({})).theme == Theme::Light);
+        let s = Settings { theme: Theme::Dark, ..Default::default() };
+        assert!(Settings::from_json(&s.to_json()).theme == Theme::Dark);
+    }
 }

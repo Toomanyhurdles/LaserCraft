@@ -29,7 +29,7 @@ actions! {
     Export: "Export", Export, "File", "Save the design or the selection as SVG, DXF, PDF, PNG or G-code", ["Ctrl+Shift+E"], ["Ctrl+Shift+E"];
     Save: "Save", Save, "File", "Save the project: new projects as LaserCraft .burn (keeps everything), LightBurn projects as .lbrn2", ["Ctrl+S"], ["Ctrl+S"];
     SaveAs: "Save As", SaveAs, "File", "Save the project under a new name, as LaserCraft .burn or LightBurn .lbrn2", ["Ctrl+Shift+S"], ["Ctrl+Shift+S"];
-    ExportGcode: "Save G-code", Export, "File", "Write the laser job as a G-code file", ["Alt+X"], ["Alt+X"];
+    ExportGcode: "Save G-code", Export, "File", "Write the laser job as a file: G-code, an .rd file for Ruida, or .egv for a K40", ["Alt+X"], ["Alt+X"];
     Undo: "Undo", Undo, "Edit", "Undo the last change", ["Ctrl+Z"], ["Ctrl+Z"];
     Redo: "Redo", Redo, "Edit", "Redo what you undid", ["Ctrl+Shift+Z"], ["Ctrl+Y", "Ctrl+Shift+Z"];
     Copy: "Copy", Copy, "Edit", "Copy the selection", ["Ctrl+C"], ["Ctrl+C"];
@@ -137,6 +137,7 @@ actions! {
     NewTab: "New Tab", NewTab, "File", "Open an empty project in a new tab", ["Ctrl+Shift+N"], ["Ctrl+Shift+N"];
     DuplicateTab: "Duplicate Tab", DuplicateTab, "File", "Copy this project into a new tab", [], [];
     CloseTab: "Close Tab", CloseTab, "File", "Close this project tab", ["Ctrl+F4"], ["Ctrl+F4"];
+    SidePanels: "Side Panels", Layers, "View", "Hide the panels on the right, or bring them back", ["F12"], ["F12"];
     CommandSearch: "Search Commands", Search, "App", "Find any command by name", ["Ctrl+K"], ["S", "Ctrl+K"];
     Shortcuts: "Keyboard Shortcuts", Keyboard, "App", "Change any shortcut", [], ["Ctrl+Alt+K"];
     Settings: "Settings", Settings, "App", "Theme, size, units, device", [], [];

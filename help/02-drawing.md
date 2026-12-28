@@ -2,7 +2,7 @@
 
 ## Shapes
 
-- **Rectangle**, **Ellipse**, **Polygon**, **Star**: drag to draw. Shift keeps it square or round; Ctrl draws from the center. Set corner radius, sides or points in the options bar under the ribbon.
+- **Rectangle**, **Ellipse**, **Polygon**, **Star**: drag to draw. Shift keeps it square or round; Ctrl draws from the center. Set corner radius, sides or points in the options bar under the toolbars.
 - **Line**: click to add points. Shift locks the segment to horizontal, 45° or vertical. Double-click or Enter finishes; click the first point, or press **C**, to close the shape.
 - **Arcs in a line**: rest the cursor on the last point you placed for a moment — the next segment becomes a tangent arc. Rest again to switch back.
 - **Pen / Curve**: click for sharp points, click-and-drag for smooth curves. Press **C** to close the shape.
@@ -27,13 +27,13 @@ Press **Q** (or Sketch > Construction) to turn the selection into construction g
 
 ## Text on a path or a circle
 
-- **Text on Path** (Modify tab, Text): select a text and a line or curve. The text runs along the curve and stays editable: change the words, font and size as usual. The curve is copied into the text, so you can delete it or keep it.
+- **Text on Path** (Tools → Text): select a text and a line or curve. The text runs along the curve and stays editable: change the words, font and size as usual. The curve is copied into the text, so you can delete it or keep it.
 - **Text on Circle**: select a text. It goes around a circle, over the top.
 - In Properties: **Radius** (circle), **Shift along** (move the text along the curve), **Inside** (circle: letters inside it along the bottom) or **Below the curve**, **Flip** (the other way round), and **Straighten** to put it back on a line.
 
 ## Warp
 
-Select shapes or text, then **Warp** (Modify tab, Shape). Choose **Arch**, **Arc**, **Bulge**, **Wave / flag**, **Rise** or **Fisheye** and drag the handle (or the Amount slider), or **Perspective** (drag the four corners) or **Mesh** (drag a 3 × 3 grid of handles). The canvas shows the result live; **Apply** keeps it. Warped shapes become paths. A **single text** stays text: change its words, font or size in Properties and it's bent again, choose **Warp** again with it selected to change the warp, or press **Remove warp** in Properties. Text warped together with other shapes, or text that's turned or slanted, becomes outlines (Undo brings it back). Pictures aren't warped. A LightBurn project (.lbrn2) keeps the words, the warp and the bent outline.
+Select shapes or text, then **Warp** (Tools menu). Choose **Arch**, **Arc**, **Bulge**, **Wave / flag**, **Rise** or **Fisheye** and drag the handle (or the Amount slider), or **Perspective** (drag the four corners) or **Mesh** (drag a 3 × 3 grid of handles). The canvas shows the result live; **Apply** keeps it. Warped shapes become paths. A **single text** stays text: change its words, font or size in Properties and it's bent again, choose **Warp** again with it selected to change the warp, or press **Remove warp** in Properties. Text warped together with other shapes, or text that's turned or slanted, becomes outlines (Undo brings it back). Pictures aren't warped. A LightBurn project (.lbrn2) keeps the words, the warp and the bent outline.
 
 ## Skew and rotating around a point
 
@@ -42,7 +42,7 @@ Select shapes or text, then **Warp** (Modify tab, Shape). Choose **Arch**, **Arc
 
 ## Bolden, thin and stencil bridges
 
-**Bolden / Thin** and **Stencil Bridges** (Modify tab, Shape) open one window:
+**Bolden / Thin** and **Stencil Bridges** (Tools → Text) open one window:
 
 - **Bolden / Thin**: every edge of the selected shapes or text moves out by the amount (in, when it's negative). Good for text that's too thin to engrave, or for a little clearance.
 - **Stencil bridges**: for shapes cut out of a sheet as a stencil. A strip of the bridge width is left through every hole (the middle of an O, A, B…), so the piece inside stays joined to the sheet.
@@ -50,7 +50,7 @@ Select shapes or text, then **Warp** (Modify tab, Shape). Choose **Arch**, **Arc
 
 ## Generators
 
-**Generators** (Sketch tab, Create) makes ready-to-cut designs on the current layer:
+**Generators** (Tools menu) makes ready-to-cut designs on the current layer:
 
 - **Finger-joint box**: width, depth and height (inside or outside sizes), material thickness, finger width and an open or closed top. The parts (bottom, front, back, sides, top) are laid out side by side. Set the **kerf offset** (half the cut width: Test & Calibrate → Kerf and fit measures it) so the joints fit snugly, and tick **Tabs** to hold the parts in the sheet; both go on the layer.
 - **Living hinge**: columns of slits that let a sheet of wood or acrylic bend. Choose the area (or take it from the selection), the slit length, the bridge between slits and the spacing between columns.

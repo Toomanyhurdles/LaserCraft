@@ -10,6 +10,6 @@
 
 **The laser doesn't connect.** Check the port and speed (115200 for GRBL, 250000 for Marlin). On Linux your user may need to be in the dialout group.
 
-**Big projects feel slow.** LaserCraft caches outlines and draws only what's visible; turning off the filled view (View tab) helps with very large fills.
+**Big projects feel slow.** LaserCraft caches outlines and draws only what's visible; turning off the filled view (Window menu) helps with very large fills.
 
 **Windows warns about the program.** It isn't code-signed yet; choose More info > Run anyway.

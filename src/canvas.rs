@@ -43,7 +43,6 @@ pub struct CanvasState {
     pub zoom_step: Option<f64>,
     /// Selected node indices of the first selected path (node tool).
     pub nodes: Vec<usize>,
-    pub adjust_drag: bool,
     pub hover_world: Option<P2>,
     pub snap_mark: Option<P2>,
     pub last_measure: Option<(P2, P2)>,
@@ -1532,7 +1531,7 @@ fn start_drag(app: &mut App, press: Pos2, pw: P2, psnap: P2, sel_rect: Option<Re
             if let Some(r) = sel_rect {
                 let rot = r.center_top() - vec2(0.0, 22.0);
                 let orig: Vec<(usize, Xform)> = app.sel.iter().map(|i| (*i, app.doc.shapes[*i].xform)).collect();
-                if rot.distance(press) < 9.0 {
+                if app.allow.rotate && rot.distance(press) < 9.0 {
                     let c = crate::gcode::anchor_point(&sel_box, app.rotate_about);
                     app.checkpoint();
                     app.canvas.drag = Some(Drag::Rotate { center: c, start_angle: (pw.y - c.y).atan2(pw.x - c.x), orig });
@@ -1540,7 +1539,7 @@ fn start_drag(app: &mut App, press: Pos2, pw: P2, psnap: P2, sel_rect: Option<Re
                 }
                 for (hi, h) in selection_handles(r).iter().enumerate() {
                     // Alt on a side's middle handle: skew instead of scale
-                    if h.distance(press) < 9.0 && mods.alt && hi % 2 == 1 {
+                    if app.allow.shear && h.distance(press) < 9.0 && mods.alt && hi % 2 == 1 {
                         let opp = selection_handles(r)[(hi + 4) % 8];
                         let to_w = |p: Pos2| -> P2 {
                             let fx = ((p.x - r.left()) / r.width().max(1e-3)) as f64;
@@ -1551,7 +1550,7 @@ fn start_drag(app: &mut App, press: Pos2, pw: P2, psnap: P2, sel_rect: Option<Re
                         app.canvas.drag = Some(Drag::Skew { anchor: to_w(opp), start: to_w(*h), horizontal: hi == 1 || hi == 5, orig });
                         return;
                     }
-                    if h.distance(press) < 9.0 {
+                    if app.allow.size && !(mods.alt && hi % 2 == 1) && h.distance(press) < 9.0 {
                         let opp = selection_handles(r)[(hi + 4) % 8];
                         let tfp = |p: Pos2| -> P2 {
                             let fx = ((p.x - r.left()) / r.width().max(1e-3)) as f64;
@@ -1576,7 +1575,9 @@ fn start_drag(app: &mut App, press: Pos2, pw: P2, psnap: P2, sel_rect: Option<Re
                     }
                 }
             }
-            if hit.is_some() || inside_sel {
+            if (hit.is_some() || inside_sel) && !app.allow.moving {
+                // Move is switched off in the status bar: a drag on a shape does nothing
+            } else if hit.is_some() || inside_sel {
                 let orig: Vec<(usize, Xform)> = app.sel.iter().map(|i| (*i, app.doc.shapes[*i].xform)).collect();
                 app.checkpoint();
                 app.canvas.drag = Some(Drag::Move { start: pw, orig });
@@ -2408,9 +2409,8 @@ fn click(app: &mut App, w: P2, snapped: P2, mods: egui::Modifiers, zoom: f64, no
         }
         Tool::Text => {
             let layer = app.current_layer_for_vectors();
-            app.add_shape(Shape::new(ShapeKind::Text { text: "Text".into(), font: crate::fonts::DEFAULT_FONT.into(), height: 10.0, style: Default::default(), backup: None }, Xform::translate(snapped.x, snapped.y), layer));
-            app.side_tab = SideTab::Properties;
-            app.show_right = true;
+            app.add_shape(Shape::new(ShapeKind::Text { text: "Text".into(), font: app.new_font.clone(), height: app.new_text_height, style: app.new_text_style.clone(), backup: None }, Xform::translate(snapped.x, snapped.y), layer));
+            app.open_panel(SideTab::Properties);
             app.canvas.focus_text = true;
             app.tool = Tool::Select;
         }
@@ -2765,7 +2765,7 @@ fn double_click(app: &mut App, w: P2, zoom: f64) {
             if let Some(h) = app.hit_test(w, zoom) {
                 match app.doc.shapes[h].kind {
                     ShapeKind::Text { .. } => {
-                        app.side_tab = SideTab::Properties;
+                        app.open_panel(SideTab::Properties);
                         app.canvas.focus_text = true;
                     }
                     ShapeKind::Path(_) => {
@@ -2773,7 +2773,7 @@ fn double_click(app: &mut App, w: P2, zoom: f64) {
                         app.tool = Tool::Nodes;
                         app.canvas.nodes.clear();
                     }
-                    _ => app.side_tab = SideTab::Properties,
+                    _ => app.open_panel(SideTab::Properties),
                 }
             }
         }
@@ -2807,7 +2807,7 @@ fn welcome(ui: &mut Ui, app: &App, rect: Rect, run: &mut Vec<Action>) {
             let fill = if resp.hovered() { col.hover } else { ui.visuals().widgets.inactive.bg_fill };
             ui.painter().rect_filled(r, 7.0, fill);
             let ir = Rect::from_center_size(pos2(r.left() + 24.0, r.center().y), vec2(20.0, 20.0));
-            crate::icons::paint(ui.painter(), ir, a.icon(), &crate::ribbon::pal(ui, false, true));
+            crate::icons::paint(ui.painter(), ir, a.icon(), &crate::toolbar::pal(ui, false, true));
             ui.painter().text(pos2(r.left() + 50.0, r.center().y), Align2::LEFT_CENTER, text, FontId::proportional(14.0), col.text);
             if resp.on_hover_text(app.tooltip(a)).clicked() {
                 run.push(a);
