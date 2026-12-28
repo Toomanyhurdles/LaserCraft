@@ -124,11 +124,13 @@ pub struct Library {
     pub materials: Vec<Material>,
 }
 
-const FORMAT: &str = "BurnCraft materials";
+const FORMAT: &str = "LaserCraft materials";
+/// Files shared from BurnCraft, the program LaserCraft was forked from, are still read.
+const OLD_FORMAT: &str = "BurnCraft materials";
 /// The most presets a library (or a file being imported) holds.
 const MAX_MATERIALS: usize = 5000;
 #[cfg(target_arch = "wasm32")]
-const WEB_KEY: &str = "burncraft.materials";
+const WEB_KEY: &str = "lasercraft.materials";
 
 impl Library {
     pub fn get(&self, id: &str) -> Option<&Material> {
@@ -142,9 +144,9 @@ impl Library {
 
     /// Read a shared library file.
     pub fn from_json(text: &str) -> Result<Library, String> {
-        let mut l: Library = serde_json::from_str(text).map_err(|_| "This isn't a BurnCraft materials file.".to_string())?;
-        if l.format != FORMAT {
-            return Err("This isn't a BurnCraft materials file.".into());
+        let mut l: Library = serde_json::from_str(text).map_err(|_| "This isn't a LaserCraft materials file.".to_string())?;
+        if l.format != FORMAT && l.format != OLD_FORMAT {
+            return Err("This isn't a LaserCraft materials file.".into());
         }
         l.materials.truncate(MAX_MATERIALS);
         for m in &mut l.materials {
@@ -180,7 +182,7 @@ impl Library {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn path() -> Option<std::path::PathBuf> {
-        directories::ProjectDirs::from("org", "BurnCraft", "BurnCraft").map(|p| p.data_dir().join("materials.json"))
+        directories::ProjectDirs::from("org", "LaserCraft", "LaserCraft").map(|p| p.data_dir().join("materials.json"))
     }
 
     /// The saved library (empty if there's none yet). A library that can't be read is kept aside, renamed

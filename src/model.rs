@@ -110,7 +110,7 @@ pub struct CutSetting {
     pub tabs: Tabs,
     /// The material preset these settings came from (its id in the material library), or empty.
     pub material: String,
-    /// Keys BurnCraft doesn't edit, kept so files round-trip.
+    /// Keys LaserCraft doesn't edit, kept so files round-trip.
     pub extra: Vec<(String, String)>,
 }
 
@@ -509,7 +509,7 @@ impl TextCase {
             TextCase::Title => "Title Case",
         }
     }
-    /// BurnCraft's case code (saved as `BcCase`). LightBurn itself only has an "Upper Case" checkbox,
+    /// LaserCraft's case code (saved as `BcCase`). LightBurn itself only has an "Upper Case" checkbox,
     /// saved as `ForceCase` = 1.
     pub fn code(self) -> u8 {
         match self {
@@ -900,7 +900,7 @@ impl Default for Document {
             shapes: Vec::new(),
             cuts: Vec::new(),
             notes: String::new(),
-            app_version: format!("BurnCraft {}", env!("CARGO_PKG_VERSION")),
+            app_version: format!("LaserCraft {}", env!("CARGO_PKG_VERSION")),
             format_version: "1".into(),
             material_height: 0.0,
             mirror_x: false,

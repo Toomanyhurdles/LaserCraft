@@ -1,4 +1,4 @@
-# Builds BurnCraft for every platform and attaches installers to a GitHub release.
+# Builds LaserCraft for every platform and attaches installers to a GitHub release.
 # Runs on tags like v0.1.0, or by hand from the Actions tab.
 name: Release
 
@@ -37,7 +37,7 @@ jobs:
       - name: Portable tarball
         run: |
           mkdir -p dist
-          tar -C target/${{ matrix.target }}/release -czf dist/burncraft-linux-${{ matrix.arch }}.tar.gz burncraft
+          tar -C target/${{ matrix.target }}/release -czf dist/lasercraft-linux-${{ matrix.arch }}.tar.gz lasercraft
       - name: .deb, .rpm, .AppImage
         if: ${{ !matrix.cross }}
         env:
@@ -69,8 +69,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          bundle: burncraft.flatpak
-          manifest-path: packaging/flatpak/org.burncraft.BurnCraft.yml
+          bundle: lasercraft.flatpak
+          manifest-path: packaging/flatpak/org.lasercraft.LaserCraft.yml
 
   windows:
     strategy:
@@ -95,7 +95,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive target/${{ matrix.target }}/release/burncraft.exe dist/burncraft-windows-${{ matrix.arch }}-portable.zip
+          Compress-Archive target/${{ matrix.target }}/release/lasercraft.exe dist/lasercraft-windows-${{ matrix.arch }}-portable.zip
           # the packager already writes to dist/; only pick up installers left under target/
           Get-ChildItem -Recurse -Include *.msi,*-setup.exe target -ErrorAction SilentlyContinue | Copy-Item -Destination dist -Force
       - uses: actions/upload-artifact@v4
@@ -117,24 +117,24 @@ jobs:
         with: { targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
       - run: cargo build --release --target aarch64-apple-darwin
       - run: cargo build --release --target x86_64-apple-darwin
-      - name: Universal BurnCraft.app
+      - name: Universal LaserCraft.app
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          APP=dist/BurnCraft.app
+          APP=dist/LaserCraft.app
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          lipo -create -output "$APP/Contents/MacOS/burncraft" \
-            target/aarch64-apple-darwin/release/burncraft target/x86_64-apple-darwin/release/burncraft
-          lipo -info "$APP/Contents/MacOS/burncraft"
-          cp packaging/icons/burncraft.icns "$APP/Contents/Resources/burncraft.icns"
+          lipo -create -output "$APP/Contents/MacOS/lasercraft" \
+            target/aarch64-apple-darwin/release/lasercraft target/x86_64-apple-darwin/release/lasercraft
+          lipo -info "$APP/Contents/MacOS/lasercraft"
+          cp packaging/icons/lasercraft.icns "$APP/Contents/Resources/lasercraft.icns"
           cat > "$APP/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-            <key>CFBundleName</key><string>BurnCraft</string>
-            <key>CFBundleDisplayName</key><string>BurnCraft</string>
-            <key>CFBundleIdentifier</key><string>org.burncraft.BurnCraft</string>
-            <key>CFBundleExecutable</key><string>burncraft</string>
-            <key>CFBundleIconFile</key><string>burncraft.icns</string>
+            <key>CFBundleName</key><string>LaserCraft</string>
+            <key>CFBundleDisplayName</key><string>LaserCraft</string>
+            <key>CFBundleIdentifier</key><string>org.lasercraft.LaserCraft</string>
+            <key>CFBundleExecutable</key><string>lasercraft</string>
+            <key>CFBundleIconFile</key><string>lasercraft.icns</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>CFBundleShortVersionString</key><string>$VERSION</string>
             <key>CFBundleVersion</key><string>$VERSION</string>
@@ -142,9 +142,9 @@ jobs:
             <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
             <key>NSHighResolutionCapable</key><true/>
             <key>CFBundleDocumentTypes</key><array><dict>
-              <key>CFBundleTypeName</key><string>BurnCraft project</string>
-              <key>LSItemContentTypes</key><array><string>org.burncraft.project</string></array>
-              <key>CFBundleTypeIconFile</key><string>burncraft.icns</string>
+              <key>CFBundleTypeName</key><string>LaserCraft project</string>
+              <key>LSItemContentTypes</key><array><string>org.lasercraft.project</string></array>
+              <key>CFBundleTypeIconFile</key><string>lasercraft.icns</string>
               <key>CFBundleTypeRole</key><string>Editor</string>
               <key>LSHandlerRank</key><string>Owner</string>
             </dict><dict>
@@ -153,21 +153,21 @@ jobs:
               <key>CFBundleTypeRole</key><string>Editor</string>
             </dict></array>
             <key>UTExportedTypeDeclarations</key><array><dict>
-              <key>UTTypeIdentifier</key><string>org.burncraft.project</string>
-              <key>UTTypeDescription</key><string>BurnCraft project</string>
-              <key>UTTypeIconFile</key><string>burncraft.icns</string>
+              <key>UTTypeIdentifier</key><string>org.lasercraft.project</string>
+              <key>UTTypeDescription</key><string>LaserCraft project</string>
+              <key>UTTypeIconFile</key><string>lasercraft.icns</string>
               <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.zip-archive</string></array>
               <key>UTTypeTagSpecification</key><dict>
                 <key>public.filename-extension</key><array><string>burn</string></array>
-                <key>public.mime-type</key><string>application/x-burncraft-project</string>
+                <key>public.mime-type</key><string>application/x-lasercraft-project</string>
               </dict>
             </dict></array>
           </dict></plist>
           EOF
           # ad-hoc signature so Apple Silicon will run it (not notarized: right-click > Open the first time)
           codesign --force --deep --sign - "$APP"
-          hdiutil create -volname BurnCraft -srcfolder "$APP" -ov -format UDZO "dist/BurnCraft-$VERSION-macos-universal.dmg"
-          (cd dist && ditto -c -k --keepParent BurnCraft.app "BurnCraft-$VERSION-macos-universal.app.zip")
+          hdiutil create -volname LaserCraft -srcfolder "$APP" -ov -format UDZO "dist/LaserCraft-$VERSION-macos-universal.dmg"
+          (cd dist && ditto -c -k --keepParent LaserCraft.app "LaserCraft-$VERSION-macos-universal.app.zip")
           rm -rf "$APP"
       - uses: actions/upload-artifact@v4
         with: { name: "macos-universal", path: dist/* }
@@ -180,9 +180,9 @@ jobs:
         with: { targets: wasm32-unknown-unknown }
       - run: cargo install trunk --locked
       - run: trunk build --release --public-url ./ web/index.html --dist dist/web
-      - run: cd dist && zip -r burncraft-web.zip web
+      - run: cd dist && zip -r lasercraft-web.zip web
       - uses: actions/upload-artifact@v4
-        with: { name: web, path: dist/burncraft-web.zip }
+        with: { name: web, path: dist/lasercraft-web.zip }
 
   # FreeBSD x86_64, built inside a FreeBSD virtual machine (GitHub has no FreeBSD runners) with FreeBSD's own
   # Rust package. Building outside the checkout keeps the VM from copying target/ back.
@@ -201,7 +201,7 @@ jobs:
             rustc --version
             CARGO_TARGET_DIR=/root/target cargo build --release --locked
             mkdir -p dist
-            tar -C /root/target/release -czf dist/burncraft-freebsd-x86_64.tar.gz burncraft
+            tar -C /root/target/release -czf dist/lasercraft-freebsd-x86_64.tar.gz lasercraft
       - uses: actions/upload-artifact@v4
         with: { name: freebsd-x86_64, path: dist/*.tar.gz }
 
@@ -254,7 +254,7 @@ jobs:
             rustc --version
             CARGO_TARGET_DIR=/root/target cargo build --release --locked
             mkdir -p dist
-            tar -C /root/target/release -czf dist/burncraft-freebsd-${{ matrix.name }}.tar.gz burncraft
+            tar -C /root/target/release -czf dist/lasercraft-freebsd-${{ matrix.name }}.tar.gz lasercraft
       - name: Standard file name
         run: bash .github/scripts/release-names.sh dist "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
       - uses: actions/upload-artifact@v4

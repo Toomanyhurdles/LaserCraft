@@ -328,7 +328,7 @@ pub fn ribbon(ui: &mut Ui, app: &mut App) -> Vec<Action> {
         let row_y = r.center().y;
         ui.add_space(4.0);
         if !narrow {
-            ui.label(egui::RichText::new("BurnCraft").strong().size(15.0));
+            ui.label(egui::RichText::new("LaserCraft").strong().size(15.0));
             ui.add_space(10.0);
         }
         let mut tabs_rect = Rect::NOTHING;
@@ -833,29 +833,29 @@ pub fn icon_label(ui: &mut Ui, icon: Icon, text: &str) {
     });
 }
 
-/// The BurnCraft ant icon (packaging/icons), loaded once as a texture.
+/// The LaserCraft ant icon (packaging/icons), loaded once as a texture.
 pub fn logo_texture(ctx: &egui::Context) -> egui::TextureHandle {
-    let id = Id::unique("burncraft_logo");
+    let id = Id::unique("lasercraft_logo");
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return t;
     }
-    let img = image::load_from_memory(include_bytes!("../packaging/icons/burncraft-64.png")).map(|i| i.to_rgba8()).ok();
+    let img = image::load_from_memory(include_bytes!("../packaging/icons/lasercraft-64.png")).map(|i| i.to_rgba8()).ok();
     let color = match img {
         Some(i) => egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], i.as_raw()),
         None => egui::ColorImage::new([1, 1], vec![crate::theme::ACCENT_DEEP]),
     };
-    let t = ctx.load_texture("burncraft_logo", color, egui::TextureOptions::LINEAR);
+    let t = ctx.load_texture("lasercraft_logo", color, egui::TextureOptions::LINEAR);
     ctx.data_mut(|d| d.insert_temp(id, t.clone()));
     t
 }
 
 /// Window icon for the title bar / taskbar.
 pub fn window_icon() -> Option<egui::IconData> {
-    let i = image::load_from_memory(include_bytes!("../packaging/icons/burncraft-256.png")).ok()?.to_rgba8();
+    let i = image::load_from_memory(include_bytes!("../packaging/icons/lasercraft-256.png")).ok()?.to_rgba8();
     Some(egui::IconData { width: i.width(), height: i.height(), rgba: i.into_raw() })
 }
 
-/// Is BurnCraft drawing its own title row (desktop, unless "Use the system title bar" is on)?
+/// Is LaserCraft drawing its own title row (desktop, unless "Use the system title bar" is on)?
 pub fn own_title_bar(app: &App) -> bool {
     !cfg!(target_arch = "wasm32") && !app.settings.system_title_bar
 }

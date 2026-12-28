@@ -1,12 +1,12 @@
 //! Galvo lasers with JCZ / BJJCZ "LMC" controller boards (the boards EZCad2 drives): fiber, UV and CO2 galvo
-//! markers. BurnCraft builds the board's command lists from a job and sends them over USB.
+//! markers. LaserCraft builds the board's command lists from a job and sends them over USB.
 //!
 //! The protocol (12-byte commands, 3072-byte command lists, command numbers, start-up sequence, unit
 //! conversions, correction-file layout and default settings) follows MeerK40t's galvo driver
 //! (`meerk40t/balormk`, MIT license, Copyright (c) 2021 meerk40t; see THIRD-PARTY-NOTICES.md).
 //!
 //! The galvo field is 0..=65535 in each direction across the lens's field (e.g. 110 mm), centered at 32768.
-//! BurnCraft's work area is that field, with (0, 0) at its front-left corner.
+//! LaserCraft's work area is that field, with (0, 0) at its front-left corner.
 
 use crate::gcode::{Device, Job};
 use crate::geom::*;

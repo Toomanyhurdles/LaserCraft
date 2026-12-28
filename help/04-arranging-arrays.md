@@ -21,7 +21,7 @@ Align, distribute, center on the bed, bring to front or send to back, group and 
 - **Holes**: lets small parts go inside the holes of bigger ones (off by default).
 - **Copies**: nests that many of each part. **Fill the sheet** keeps adding copies until nothing more fits.
 - **Precision**: *Fine* follows the outlines more closely; it's slower.
-- **Time limit**: BurnCraft tries many orders and keeps the best layout it finds. **Stop** keeps the best layout found so far.
+- **Time limit**: LaserCraft tries many orders and keeps the best layout it finds. **Stop** keeps the best layout found so far.
 
 The result is previewed on the bed with how much of the sheet is used. **Apply** moves the shapes (one Undo puts them back); **Cancel** leaves everything as it was. Grouped shapes move together as one part. Parts that don't fit are left where they were.
 

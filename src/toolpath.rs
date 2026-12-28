@@ -261,7 +261,7 @@ mod tests {
         };
         let a = back(&text);
         assert_eq!((a.dither, a.halftone_lpi, a.halftone_angle, a.invert), (Dither::Halftone, 25.0, 30.0, true));
-        // a LightBurn file: no BurnCraft setting on the picture, the layer says stucki
+        // a LightBurn file: no LaserCraft setting on the picture, the layer says stucki
         let lb = text.replace(" BcDither=\"Halftone\"", "").replace("Value=\"halftone\"", "Value=\"stucki\"");
         assert!(!lb.contains("BcDither"));
         assert_eq!(back(&lb).dither, Dither::Stucki);

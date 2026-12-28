@@ -1,6 +1,6 @@
 {
-  "name": "BurnCraft",
-  "short_name": "BurnCraft",
+  "name": "LaserCraft",
+  "short_name": "LaserCraft",
   "description": "Design, trace and burn — an open-source laser app",
   "start_url": "./index.html",
   "display": "standalone",

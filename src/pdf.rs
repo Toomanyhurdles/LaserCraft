@@ -66,14 +66,14 @@ struct Gs {
 
 struct Reader<'a> {
     doc: &'a Document,
-    /// PDF points → BurnCraft mm (page top-left to the bed's top-left)
+    /// PDF points → LaserCraft mm (page top-left to the bed's top-left)
     to_mm: Xform,
     groups: HashMap<[u8; 3], Vec<Seg>>,
     images: Vec<(BitmapData, f64, f64, Xform)>,
     text: usize,
     unread_images: usize,
     /// Drawing operations still allowed: Forms that draw other Forms many times over can multiply a small
-    /// file into billions of operations, so reading stops here instead of freezing BurnCraft.
+    /// file into billions of operations, so reading stops here instead of freezing LaserCraft.
     ops_left: u64,
 }
 
@@ -311,13 +311,13 @@ pub fn import(data: &[u8], page: usize, page_top: f64) -> Result<crate::svg::Imp
         out.notes.push(format!("this page repeats its drawing more than {MAX_OPS} times over, so only the first part came in"));
     }
     if r.unread_images > 0 {
-        out.notes.push(format!("{} picture(s) in a format BurnCraft can't read were left out", r.unread_images));
+        out.notes.push(format!("{} picture(s) in a format LaserCraft can't read were left out", r.unread_images));
     }
     if out.paths.is_empty() && !out.images.is_empty() {
         out.notes.push("this page has no drawn shapes, only pictures: they came in as pictures (use Trace Image to get outlines)".into());
     }
     if out.paths.is_empty() && out.images.is_empty() {
-        return Err(if out.skipped_text > 0 { "This PDF page only has text. Convert the text to outlines (curves) in the program that made it, then import it again.".into() } else { "This PDF page has no shapes or pictures BurnCraft can use.".into() });
+        return Err(if out.skipped_text > 0 { "This PDF page only has text. Convert the text to outlines (curves) in the program that made it, then import it again.".into() } else { "This PDF page has no shapes or pictures LaserCraft can use.".into() });
     }
     Ok(out)
 }
@@ -360,7 +360,7 @@ pub fn export(shapes: &[Shape], page: BBox) -> Result<Vec<u8>, String> {
     let cat_id = doc.add_object(cat);
     doc.trailer.set("Root", Object::Reference(cat_id));
     let mut info = Dictionary::new();
-    info.set("Producer", Object::string_literal("BurnCraft"));
+    info.set("Producer", Object::string_literal("LaserCraft"));
     let info_id = doc.add_object(info);
     doc.trailer.set("Info", Object::Reference(info_id));
     let mut out = Vec::new();

@@ -20,7 +20,7 @@ Each color in the bottom palette can have its own **default** settings: mode, sp
 - **Default → Use for this color** (under the layer's settings) makes this layer's settings the color's default. Other colors keep theirs.
 - **Default → Reset to default** puts the layer back to its color's default. Hover over either button to see the default.
 - **Save Layer Defaults** (Laser tab) does the same for every color used in the project at once. Colors the project doesn't use keep their defaults.
-- A color without a saved default starts with BurnCraft's own settings.
+- A color without a saved default starts with LaserCraft's own settings.
 
 For example: apply your "Plywood 3 mm cut" material to the red layer and press **Use for this color**. From then on, red starts as that cut in every project.
 
@@ -66,7 +66,7 @@ The **Materials** library keeps the settings that worked, for each material, thi
 - After a test, select the square you liked best and press **Save as material…** in Properties. Or save a whole layer's settings with **Save as material…** in the Layers panel.
 - A layer's **Material** list applies a saved material to it. **Unlink** keeps the settings but forgets which material they came from.
 - **Materials** (Laser tab) lists your library: rename, add notes, apply, delete, and **Export…** or **Import…** it as a file to share.
-- The library is kept in BurnCraft's data folder (in the browser: the browser's storage for this site).
+- The library is kept in LaserCraft's data folder (in the browser: the browser's storage for this site).
 
 ## Tabs by hand
 
@@ -80,17 +80,17 @@ The Laser tab keeps the controls apart: **Preview** (Preview, Play Preview, Fram
 
 ## Cut order
 
-Layers burn in the order of the Layers list, top first: drag a layer by its dotted handle to move it. The order is saved with the project. Within a layer BurnCraft uses LightBurn-compatible defaults: nearest shape next, inner shapes before the shapes around them, and open lines from whichever end is closer. Change these in Settings > Cut optimization.
+Layers burn in the order of the Layers list, top first: drag a layer by its dotted handle to move it. The order is saved with the project. Within a layer LaserCraft uses LightBurn-compatible defaults: nearest shape next, inner shapes before the shapes around them, and open lines from whichever end is closer. Change these in Settings > Cut optimization.
 
 ## Running a job
 
 - **In the browser** (Chrome or Edge): press **Choose port…** in the Laser panel, pick the laser's USB serial adapter, then **Connect**. Only GRBL-type lasers work this way. **This is experimental:** stay with the laser and keep its emergency stop or power switch within reach. If the tab is closed, the browser crashes or the computer sleeps during a job, the laser stops getting commands and may stop with the beam on. For long jobs, use the desktop app.
 - **G-code lasers**: choose the port and speed in the Laser panel and press **Connect**. **Frame** traces the job outline, **Start** burns, **Pause** and **Stop** control it. The Laser panel shows elapsed and remaining time.
 - **Start from** (Laser panel, G-code lasers) sets where the job goes:
-  - **Absolute coordinates**: where it sits on the bed in BurnCraft (the default).
+  - **Absolute coordinates**: where it sits on the bed in LaserCraft (the default).
   - **User origin**: the job's anchor point goes to a point you save. Type it, or press **Here** to use the head's position (connect and home first).
   - **Current position**: the job's anchor point goes where the head is now. Frame brings the head back to that point afterwards, so Start still begins there.
   - **Job anchor** (the nine dots) picks which point of the job that is: a corner, an edge's middle or the center.
-  - BurnCraft still checks that the job stays on the bed. A laser that hasn't been homed doesn't know where its head is on the bed, so with Current position BurnCraft can only check that the job is no bigger than the bed: Frame it first.
+  - LaserCraft still checks that the job stays on the bed. A laser that hasn't been homed doesn't know where its head is on the bed, so with Current position LaserCraft can only check that the job is no bigger than the bed: Frame it first.
 - **Save G-code** writes the job as a file named Project_-_Device_-_Time.gcode. With Current position, the file starts from wherever the head is when it runs.
 - **Ruida** controllers: enter the controller's IP address; Start sends the job over the network, and Save G-code writes an .rd file for a USB stick.

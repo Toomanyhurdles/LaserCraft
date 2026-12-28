@@ -42,7 +42,7 @@ impl TestKind {
             TestKind::KerfFit => "A kerf gauge (10 pieces in a frame) and a row of slots for your material's thickness. Measure the gap in the gauge and enter it below to get the kerf offset; the slot that fits snugly shows the allowance for joints.",
             TestKind::Dither => "The same gradient in every picture mode, to compare them on your material.",
             TestKind::Color => "Filled squares at different frequencies (across) and pulse widths (down), for colors on stainless steel and titanium with a MOPA fiber laser.",
-            TestKind::BurnAnt => "BurnCraft's standard test card (80 × 50 mm, like a Benchy for lasers): a gradient, a dithered ant, fine text, small holes, a washer that drops out when inner and outer cuts go through, and boxes to tick and lines to note your settings. Check the layers' settings for your material first.",
+            TestKind::BurnAnt => "LaserCraft's standard test card (80 × 50 mm, like a Benchy for lasers): a gradient, a dithered ant, fine text, small holes, a washer that drops out when inner and outer cuts go through, and boxes to tick and lines to note your settings. Check the layers' settings for your material first.",
             TestKind::Detail => "Text from 0.5 to 4 mm tall, holes from 0.2 to 2 mm and line pairs with gaps from 0.05 to 0.5 mm: the smallest you can still read or see is your laser's detail limit.",
         }
     }
@@ -349,7 +349,7 @@ pub fn generate(p: &TestParams, dev: &crate::gcode::Device) -> Document {
             // text sizes (on the labels layer, engraved with the cell settings)
             let mut y = 0.0;
             for hgt in [4.0, 3.0, 2.0, 1.5, 1.0, 0.75, 0.5] {
-                let mut s = text_shape(&format!("{} mm BurnCraft 0123", f(hgt)), hgt, p2(0.0, y), false, CELLS);
+                let mut s = text_shape(&format!("{} mm LaserCraft 0123", f(hgt)), hgt, p2(0.0, y), false, CELLS);
                 s.cut = cut;
                 doc.shapes.push(s);
                 y -= hgt + 2.0;

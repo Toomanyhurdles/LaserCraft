@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=BurnCraft
+Name=LaserCraft
 GenericName=Laser Design and Control
 Comment=Design, trace and burn — opens LightBurn projects
-Exec=burncraft %f
-Icon=org.burncraft.BurnCraft
+Exec=lasercraft %f
+Icon=org.lasercraft.LaserCraft
 Terminal=false
 Categories=Graphics;2DGraphics;VectorGraphics;Engineering;
 Keywords=laser;engraver;cnc;grbl;lightburn;gcode;
-MimeType=application/x-burncraft-project;application/x-lightburn;image/svg+xml;image/vnd.dxf;image/png;image/jpeg;
-StartupWMClass=org.burncraft.BurnCraft
+MimeType=application/x-lasercraft-project;application/x-lightburn;image/svg+xml;image/vnd.dxf;image/png;image/jpeg;
+StartupWMClass=org.lasercraft.LaserCraft

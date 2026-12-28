@@ -1,5 +1,5 @@
 //! The Welcome Tour: a short walk through the window that dims everything except the part being explained.
-//! It starts by itself the first time BurnCraft runs and can be replayed from Settings or the View tab.
+//! It starts by itself the first time LaserCraft runs and can be replayed from Settings or the View tab.
 
 use crate::app::{App, RibbonTab, SideTab};
 use crate::theme::{self, ACCENT};
@@ -16,7 +16,7 @@ struct Step {
 
 const STEPS: &[Step] = &[
     Step {
-        title: "Welcome to BurnCraft",
+        title: "Welcome to LaserCraft",
         body: "This quick tour shows where everything is — it takes about a minute.\n\nUse Next (or the Right arrow key) to move on, Left arrow to go back, and Esc to skip. You can replay it any time from Settings.",
         target: &[],
         tab: Some(RibbonTab::Home),

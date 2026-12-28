@@ -1,5 +1,5 @@
 //! Generators: finger-joint boxes, living hinges, spur gears and jigsaw puzzles, made as ordinary shapes.
-//! BurnCraft's own code (written from the usual geometry of each, not ported from another project).
+//! LaserCraft's own code (written from the usual geometry of each, not ported from another project).
 
 use crate::geom::*;
 use crate::model::*;

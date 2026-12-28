@@ -1,4 +1,4 @@
-//! The "BurnCraft Colony": collectible tiles that record settings that worked (with the ant mark, a serial
+//! The "LaserCraft Colony": collectible tiles that record settings that worked (with the ant mark, a serial
 //! number and a QR code holding the settings themselves), and the "BurnAnt" benchmark card.
 
 use crate::geom::*;
@@ -329,7 +329,7 @@ pub fn burnant() -> Document {
     cut_circle(&mut doc, p2(5.5, 44.5), 4.0);
     doc.shapes.extend(ant_mark(11.0, p2(15.0, 40.5), ENGRAVE));
     text(&mut doc, "BurnAnt", p2(22.0, 40.5), 5.0, false, ENGRAVE);
-    text(&mut doc, "BurnCraft benchmark v1", p2(22.0, 36.5), 2.0, false, ENGRAVE);
+    text(&mut doc, "LaserCraft benchmark v1", p2(22.0, 36.5), 2.0, false, ENGRAVE);
     // the dithered ant
     doc.shapes.extend(ant_picture(20.0, p2(68.0, 37.0), SAMPLE));
     // gradient

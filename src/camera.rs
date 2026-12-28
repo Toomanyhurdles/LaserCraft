@@ -58,7 +58,7 @@ pub type Latest = Arc<Mutex<Option<Result<Frame, String>>>>;
 
 /// Decode a JPEG / PNG / … picture.
 pub fn decode(bytes: &[u8], seq: u64) -> Result<Frame, String> {
-    let img = image::load_from_memory(bytes).map_err(|e| format!("not a picture BurnCraft can read ({e})"))?.to_rgba8();
+    let img = image::load_from_memory(bytes).map_err(|e| format!("not a picture LaserCraft can read ({e})"))?.to_rgba8();
     Ok(Frame { w: img.width() as usize, h: img.height() as usize, rgba: img.into_raw(), seq })
 }
 

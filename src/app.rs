@@ -736,7 +736,7 @@ impl App {
 
     pub fn title(&self) -> String {
         let name = self.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into());
-        format!("{}{} — BurnCraft", if self.dirty { "• " } else { "" }, name)
+        format!("{}{} — LaserCraft", if self.dirty { "• " } else { "" }, name)
     }
 
     pub fn sel_valid(&mut self) {
@@ -848,7 +848,7 @@ impl App {
         self.toast(format!("{} settings are now the default for this color", c.name), now);
     }
 
-    /// Put this layer back to its color's default (or BurnCraft's own when it has none), keeping its place in the
+    /// Put this layer back to its color's default (or LaserCraft's own when it has none), keeping its place in the
     /// burn order.
     pub fn reset_to_color_default(&mut self, idx: usize, now: f64) {
         let Some(priority) = self.doc.cut(idx).map(|c| c.priority) else { return };
@@ -1259,9 +1259,9 @@ impl App {
             let b = gcode::bed_box(dev);
             BBox { min: p2(b.min.x - o.0, b.min.y - o.1), max: p2(b.max.x - o.0, b.max.y - o.1) }
         };
-        // after "Set origin here" on an unhomed laser BurnCraft doesn't know how the laser's coordinates sit on the
+        // after "Set origin here" on an unhomed laser LaserCraft doesn't know how the laser's coordinates sit on the
         // bed, so it can't put a job on a point of the bed (or the head's position) safely
-        let unknown_origin = "The origin was moved (Set origin here) before the laser was homed, so BurnCraft can't tell where this start point is. Press Clear origin (or home and set it again), or use Absolute coordinates.";
+        let unknown_origin = "The origin was moved (Set origin here) before the laser was homed, so LaserCraft can't tell where this start point is. Press Clear origin (or home and set it again), or use Absolute coordinates.";
         match js.from {
             gcode::StartFrom::Absolute => {
                 // the shapes left out are the ones off the real bed, after a moved origin too
@@ -1309,7 +1309,7 @@ impl App {
     }
 
     /// Send a placed job's (or its frame's) G-code. When the bed position isn't known (Current position on a
-    /// laser that wasn't homed) the edges can't be checked: BurnCraft checks the job is no bigger than the
+    /// laser that wasn't homed) the edges can't be checked: LaserCraft checks the job is no bigger than the
     /// work area, and says so.
     fn send_placed(&mut self, lines: Vec<String>, job: &gcode::Job, place: &gcode::Placement, now: f64) -> bool {
         if place.bed.is_some() {
@@ -1326,21 +1326,21 @@ impl App {
             self.error("This job is bigger than the work area, so it wasn't sent.", now);
             return false;
         }
-        self.toast("The laser wasn't homed, so BurnCraft can't check that this stays on the bed (only that it's no bigger than the bed). Frame it first.", now);
+        self.toast("The laser wasn't homed, so LaserCraft can't check that this stays on the bed (only that it's no bigger than the bed). Frame it first.", now);
         let lines = gcode::to_laser_lines(&lines, &self.live_axes());
         self.laser.send(Cmd::Send(lines));
         true
     }
 
     /// Send G-code lines to the connected laser, unless a move would leave the work area (then say so and
-    /// send nothing). Every G-code move BurnCraft sends (Frame, Start, jog) goes through here.
+    /// send nothing). Every G-code move LaserCraft sends (Frame, Start, jog) goes through here.
     pub fn send_gcode(&mut self, lines: Vec<String>, now: f64) -> bool {
         let d = &self.settings.device;
         let check_y = !(self.rotary_on() && d.rotary.axis == crate::rotary::RotaryAxis::Y);
         // after "Set origin here" the job's 0,0 isn't the bed's: check against the real bed
         let origin = self.laser.origin;
         if origin.is_none() {
-            self.error("The origin was moved (Set origin here) before the laser was homed, so BurnCraft can't check that this stays on the bed. Make sure the job fits from where the head is, or press Clear origin.", now);
+            self.error("The origin was moved (Set origin here) before the laser was homed, so LaserCraft can't check that this stays on the bed. Make sure the job fits from where the head is, or press Clear origin.", now);
         }
         let o = origin.unwrap_or((0.0, 0.0));
         let pos = (self.laser.homed && origin.is_some()).then(|| if self.laser.machine_pos { self.laser.pos } else { (self.laser.pos.0 + o.0, self.laser.pos.1 + o.1) });
@@ -1379,7 +1379,7 @@ impl App {
         }
     }
 
-    /// "Set origin here" (G92 X0 Y0): jobs then start from where the head is. BurnCraft remembers where that is on
+    /// "Set origin here" (G92 X0 Y0): jobs then start from where the head is. LaserCraft remembers where that is on
     /// the bed (when the laser has been homed), so the work-area check still uses the real bed.
     pub fn set_origin_here(&mut self, now: f64) {
         self.laser.send(Cmd::Send(vec!["G92 X0 Y0".into()]));
@@ -1388,10 +1388,10 @@ impl App {
             let o = self.laser.origin.unwrap_or((0.0, 0.0));
             let here = if self.laser.machine_pos { self.laser.pos } else { (self.laser.pos.0 + o.0, self.laser.pos.1 + o.1) };
             self.laser.origin = Some(here);
-            self.toast("Origin set here: jobs start from this point, and BurnCraft still keeps them on the bed.", now);
+            self.toast("Origin set here: jobs start from this point, and LaserCraft still keeps them on the bed.", now);
         } else {
             self.laser.origin = None;
-            self.error("Origin set, but the laser hasn't been homed, so BurnCraft can't tell where this is on the bed and can't fully check that jobs stay on it. Home first if your laser has home switches.", now);
+            self.error("Origin set, but the laser hasn't been homed, so LaserCraft can't tell where this is on the bed and can't fully check that jobs stay on it. Home first if your laser has home switches.", now);
         }
     }
 
@@ -1437,7 +1437,7 @@ impl App {
             self.import_bytes(name, bytes, now);
             return;
         }
-        // BurnCraft's own .burn (a zip), or a LightBurn project (XML)
+        // LaserCraft's own .burn (a zip), or a LightBurn project (XML)
         let loaded = if crate::burn::looks_like(&bytes) { crate::burn::load(&bytes).map(|l| crate::lbrn::Loaded { doc: l.doc, warnings: l.warnings, kept: l.kept }) } else { crate::lbrn::load_str(&String::from_utf8_lossy(&bytes)) };
         match loaded {
             Ok(l) => {
@@ -1538,7 +1538,7 @@ impl App {
             return;
         }
         if ext == "lbrn2" || ext == "lbrn" || ext == "burn" {
-            // merge another project (LightBurn's, or BurnCraft's own .burn)
+            // merge another project (LightBurn's, or LaserCraft's own .burn)
             let loaded = if crate::burn::looks_like(&bytes) { crate::burn::load(&bytes).map(|l| crate::lbrn::Loaded { doc: l.doc, warnings: l.warnings, kept: l.kept }) } else { crate::lbrn::load_str(&String::from_utf8_lossy(&bytes)) };
             match loaded {
                 Ok(l) => {
@@ -1584,7 +1584,7 @@ impl App {
                     self.side_tab = SideTab::Properties;
                     self.toast("Image added. Use Image → Trace Image to turn it into outlines.", now);
                 }
-                None => self.error("That file isn't an image BurnCraft can read (PNG, JPG, BMP, GIF, WebP, TIFF).", now),
+                None => self.error("That file isn't an image LaserCraft can read (PNG, JPG, BMP, GIF, WebP, TIFF).", now),
             }
         }
     }
@@ -1601,7 +1601,7 @@ impl App {
         self.current_layer
     }
 
-    /// Does this project save as a LightBurn file (it was opened from one) rather than BurnCraft's own .burn?
+    /// Does this project save as a LightBurn file (it was opened from one) rather than LaserCraft's own .burn?
     pub fn saves_as_lbrn(&self) -> bool {
         match self.path.as_ref().and_then(|p| p.extension()).map(|e| e.to_string_lossy().to_ascii_lowercase()) {
             Some(e) if e == "burn" => false,
@@ -1610,7 +1610,7 @@ impl App {
         }
     }
 
-    /// The project's file contents in a format: BurnCraft's own .burn, or a LightBurn .lbrn2.
+    /// The project's file contents in a format: LaserCraft's own .burn, or a LightBurn .lbrn2.
     pub fn project_bytes(&mut self, burn: bool) -> Result<Vec<u8>, String> {
         self.doc.sync_cuts();
         if burn {
@@ -1624,15 +1624,15 @@ impl App {
     fn after_lbrn_save(&mut self, now: f64) {
         let n = crate::burn::newer_fields(&self.doc);
         if n > 0 {
-            self.error(format!("{n} detail(s) from a newer BurnCraft can't go in a .lbrn2 file and weren't saved there. Save As BurnCraft project (.burn) to keep them."), now);
+            self.error(format!("{n} detail(s) from a newer LaserCraft can't go in a .lbrn2 file and weren't saved there. Save As LaserCraft project (.burn) to keep them."), now);
         } else if !self.settings.burn_hint_shown {
             self.settings.burn_hint_shown = true;
             self.save_settings(now);
-            self.toast("Saved as a LightBurn project. Tip: Save As BurnCraft project (.burn) keeps everything, with pictures as real files.", now);
+            self.toast("Saved as a LightBurn project. Tip: Save As LaserCraft project (.burn) keeps everything, with pictures as real files.", now);
         }
     }
 
-    /// Save to `p`; the extension says the format (.burn, or .lbrn2; none: BurnCraft's .burn).
+    /// Save to `p`; the extension says the format (.burn, or .lbrn2; none: LaserCraft's .burn).
     pub fn save_to(&mut self, p: PathBuf, now: f64) {
         let mut p = p;
         if p.extension().is_none() {
@@ -1640,7 +1640,7 @@ impl App {
         }
         let burn = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("burn"));
         if !burn && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lbrn")) {
-            // BurnCraft writes the newer LightBurn format
+            // LaserCraft writes the newer LightBurn format
             p.set_extension("lbrn2");
         }
         let bytes = match self.project_bytes(burn) {
@@ -1666,13 +1666,13 @@ impl App {
         }
     }
 
-    /// Save As: BurnCraft's own .burn, or a LightBurn .lbrn2 (offered first for projects that came from one).
+    /// Save As: LaserCraft's own .burn, or a LightBurn .lbrn2 (offered first for projects that came from one).
     pub fn save_as(&mut self, now: f64) {
         let lbrn_first = self.saves_as_lbrn();
         let stem = self.doc.title.clone().or_else(|| self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string())).unwrap_or_else(|| "project".into());
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let (burn_f, lbrn_f) = (("BurnCraft project (keeps everything)", ["burn"]), ("LightBurn project", ["lbrn2"]));
+            let (burn_f, lbrn_f) = (("LaserCraft project (keeps everything)", ["burn"]), ("LightBurn project", ["lbrn2"]));
             let (first, second) = if lbrn_first { (lbrn_f, burn_f) } else { (burn_f, lbrn_f) };
             let name = format!("{stem}.{}", first.1[0]);
             let Some(p) = crate::platform::FileDialog::new().add_filter(first.0, &first.1).add_filter(second.0, &second.1).set_file_name(&name).save_file() else { return };
@@ -1777,7 +1777,7 @@ impl App {
             }
             Action::Copy => {
                 self.clipboard = sel.iter().map(|i| self.doc.shapes[*i].clone()).collect();
-                // as SVG, so other programs can paste it too (BurnCraft knows its own and pastes the exact shapes)
+                // as SVG, so other programs can paste it too (LaserCraft knows its own and pastes the exact shapes)
                 crate::platform::clipboard_set_text(&self.clipboard_svg());
                 self.toast(format!("Copied {}", sel.len()), now);
             }
@@ -2487,7 +2487,7 @@ impl App {
         self.touch();
     }
 
-    /// Pasted SVG (from a drawing program, a browser, or BurnCraft itself), centered on the mouse.
+    /// Pasted SVG (from a drawing program, a browser, or LaserCraft itself), centered on the mouse.
     pub fn paste_svg(&mut self, text: &str, now: f64) {
         let at = self.canvas.pointer_world.unwrap_or(p2(self.settings.device.width / 2.0, self.settings.device.height / 2.0));
         self.add_svg(text.as_bytes(), Some(at), "Pasted", now);
@@ -2569,7 +2569,7 @@ impl App {
         }
     }
 
-    /// Copy as Picture: the selection as a picture on the clipboard (for documents and chats). BurnCraft
+    /// Copy as Picture: the selection as a picture on the clipboard (for documents and chats). LaserCraft
     /// remembers it, so pasting it back here gives the shapes, not a picture.
     pub fn copy_picture(&mut self, now: f64) {
         let shapes: Vec<Shape> = self.sel.iter().filter_map(|i| self.doc.shapes.get(*i)).cloned().collect();
@@ -2633,7 +2633,7 @@ impl App {
         }
     }
 
-    /// BurnCraft's clipboard as an SVG document (framed tightly around the shapes).
+    /// LaserCraft's clipboard as an SVG document (framed tightly around the shapes).
     fn clipboard_svg(&self) -> String {
         let frame = self.clipboard.iter().fold(BBox::EMPTY, |b, s| b.union(&s.bbox()));
         crate::svg::export(&self.clipboard, frame)
@@ -2648,7 +2648,7 @@ impl App {
         self.side_tab = SideTab::Properties;
     }
 
-    /// Paste (or duplicate) shapes from BurnCraft's own clipboard.
+    /// Paste (or duplicate) shapes from LaserCraft's own clipboard.
     pub fn paste_shapes(&mut self, a: Action) {
         let sel = self.sel.clone();
         let src: Vec<Shape> = if a == Action::Duplicate { sel.iter().map(|i| self.doc.shapes[*i].clone()).collect() } else { self.clipboard.clone() };
@@ -2802,7 +2802,7 @@ pub fn demo_document(dev: &gcode::Device) -> Document {
     // a coaster: rounded square cut line, engraved ring and text
     d.shapes.push(Shape::new(ShapeKind::Rect { w: 120.0, h: 120.0, cr: 14.0 }, Xform::translate(cx - 70.0, cy + 10.0), 2));
     d.shapes.push(Shape::new(ShapeKind::Ellipse { rx: 46.0, ry: 46.0 }, Xform::translate(cx - 70.0, cy + 10.0), 1));
-    d.shapes.push(Shape::new(ShapeKind::Text { text: "BurnCraft".into(), font: String::new(), height: 12.0, style: Default::default(), backup: None }, Xform::translate(cx - 70.0, cy + 4.0), 0));
+    d.shapes.push(Shape::new(ShapeKind::Text { text: "LaserCraft".into(), font: String::new(), height: 12.0, style: Default::default(), backup: None }, Xform::translate(cx - 70.0, cy + 4.0), 0));
     let star: Vec<P2> = (0..=10)
         .map(|i| {
             let a = std::f64::consts::FRAC_PI_2 + i as f64 * std::f64::consts::PI / 5.0;
@@ -2924,7 +2924,7 @@ mod color_default_tests {
         super::remember_default(&mut defaults, &black);
         assert_eq!(defaults.iter().map(|d| (d.index, d.speed)).collect::<Vec<_>>(), vec![(0, 12.0), (4, 33.0)]);
 
-        // a layer changed in a project goes back to its color's default (BurnCraft's own here: the saved
+        // a layer changed in a project goes back to its color's default (LaserCraft's own here: the saved
         // defaults are shared by every test, so they aren't changed), keeping its place in the burn order
         let mut app = super::App::new(crate::settings::Settings::default());
         let c = app.doc.cut_mut(4);

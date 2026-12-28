@@ -1,6 +1,6 @@
 //! Autosave and crash recovery.
 //!
-//! Every running BurnCraft has its own *session* in the app's data folder (the browser's storage on the web):
+//! Every running LaserCraft has its own *session* in the app's data folder (the browser's storage on the web):
 //! a heartbeat it refreshes while running, and a copy of each project tab that has unsaved changes. The
 //! user's own files are never written. A normal Save makes a tab's copy go away; closing a tab or quitting
 //! normally removes them too. At the next start, copies left by a session whose heartbeat stopped (a crash,
@@ -46,7 +46,7 @@ impl Store {
     pub fn app() -> Store {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            Store { root: directories::ProjectDirs::from("org", "BurnCraft", "BurnCraft").map(|p| p.data_dir().join("autosave")) }
+            Store { root: directories::ProjectDirs::from("org", "LaserCraft", "LaserCraft").map(|p| p.data_dir().join("autosave")) }
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -126,7 +126,7 @@ impl Store {
 
     // the browser: local storage, keys prefixed
     #[cfg(target_arch = "wasm32")]
-    const PREFIX: &'static str = "burncraft.autosave/";
+    const PREFIX: &'static str = "lasercraft.autosave/";
     #[cfg(target_arch = "wasm32")]
     fn ls() -> Option<web_sys::Storage> {
         web_sys::window()?.local_storage().ok().flatten()
@@ -217,7 +217,7 @@ impl Autosave {
             }
             let beat = self.store.get(&format!("{s}/session.json")).and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["heartbeat"].as_f64());
             if beat.is_some_and(|b| now - b < STALE_SECS) {
-                continue; // still running (another BurnCraft window)
+                continue; // still running (another LaserCraft window)
             }
             let mut any = false;
             for k in keys.iter().filter(|k| k.starts_with(&format!("{s}/")) && k.ends_with(".json") && !k.ends_with("/session.json")) {
@@ -370,7 +370,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("burncraft-autosave-test-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("lasercraft-autosave-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
@@ -424,7 +424,7 @@ mod tests {
         c.write(5, &project("live"), "Live", None, 6.0);
         let mut d = Autosave::new(Store::at(root.clone()));
         d.scan();
-        assert!(d.found.is_empty(), "another BurnCraft that's still open");
+        assert!(d.found.is_empty(), "another LaserCraft that's still open");
 
         // saving (no unsaved changes left) clears the copy; a normal close removes everything
         c.clear(5);
@@ -439,7 +439,7 @@ mod tests {
     #[test]
     fn the_users_own_file_is_never_written() {
         let root = tmp("own");
-        let own = std::env::temp_dir().join(format!("burncraft-own-{}.lbrn2", std::process::id()));
+        let own = std::env::temp_dir().join(format!("lasercraft-own-{}.lbrn2", std::process::id()));
         std::fs::write(&own, "the user's file").unwrap();
         let mut a = Autosave::new(Store::at(root.clone()));
         a.changed(1, 0.0);
@@ -487,7 +487,7 @@ mod app_tests {
 
     #[test]
     fn the_app_copies_unsaved_tabs_and_drops_them_when_saved_or_closed() {
-        let root = std::env::temp_dir().join(format!("burncraft-autosave-app-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("lasercraft-autosave-app-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mut app = crate::app::App::new(crate::settings::Settings::default());
         app.autosave = Autosave::new(Store::at(root.clone()));

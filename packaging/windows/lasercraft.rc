@@ -1,8 +1,8 @@
 // Windows resources: the app icon and version information.
 // Rebuild the linked objects (from packaging/windows) with:
-//   zig rc /:output-format coff /:target x64 /fo burncraft-res-x86_64.o burncraft.rc
-//   zig rc /:output-format coff /:target arm64 /fo burncraft-res-aarch64.o burncraft.rc
-1 ICON "../icons/burncraft.ico"
+//   zig rc /:output-format coff /:target x64 /fo lasercraft-res-x86_64.o lasercraft.rc
+//   zig rc /:output-format coff /:target arm64 /fo lasercraft-res-aarch64.o lasercraft.rc
+1 ICON "../icons/lasercraft.ico"
 
 1 VERSIONINFO
 FILEVERSION 0,1,0,0
@@ -14,12 +14,12 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "BurnCraft"
-      VALUE "FileDescription", "BurnCraft - laser design and control"
+      VALUE "CompanyName", "LaserCraft"
+      VALUE "FileDescription", "LaserCraft - laser design and control"
       VALUE "FileVersion", "0.1.0"
-      VALUE "ProductName", "BurnCraft"
+      VALUE "ProductName", "LaserCraft"
       VALUE "ProductVersion", "0.1.0"
-      VALUE "OriginalFilename", "burncraft.exe"
+      VALUE "OriginalFilename", "lasercraft.exe"
     END
   END
   BLOCK "VarFileInfo"

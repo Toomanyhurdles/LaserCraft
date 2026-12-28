@@ -291,7 +291,7 @@ fn layers(ui: &mut Ui, app: &mut App) {
             let default = app.settings.layer_defaults.iter().find(|d| d.index == idx).cloned();
             let about = match &default {
                 Some(d) => format!("This color's default: {} · {} mm/s · {}% · {} pass(es){}", d.mode.label(), fmt_num(d.speed), fmt_num(d.max_power), d.passes, app.materials.get(&d.material).map(|m| format!(" · {}", m.title())).unwrap_or_default()),
-                None => "This color has no saved default yet: it starts with BurnCraft's own settings.".into(),
+                None => "This color has no saved default yet: it starts with LaserCraft's own settings.".into(),
             };
             let (mut make, mut reset) = (false, false);
             ui.horizontal(|ui| {
@@ -610,7 +610,7 @@ fn properties(ui: &mut Ui, app: &mut App) {
                 ui.toggle_value(&mut spec.italic, RichText::new(" I ").italics()).on_hover_text("Italic");
                 let (fb, fi) = crate::fonts::simulated(&spec);
                 if (spec.bold && fb) || (spec.italic && fi) {
-                    ui.label(RichText::new("(simulated)").size(10.5).weak()).on_hover_text("This font has no real bold or italic, so BurnCraft thickens or slants the letters");
+                    ui.label(RichText::new("(simulated)").size(10.5).weak()).on_hover_text("This font has no real bold or italic, so LaserCraft thickens or slants the letters");
                 }
             });
             if app.canvas.font_list_open {
@@ -1133,7 +1133,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         }
     });
     ui.horizontal(|ui| {
-        if ui.button("Set origin here").on_hover_text("G92 X0 Y0: jobs start from where the head is now. BurnCraft still keeps them on the bed if the laser was homed first.").clicked() {
+        if ui.button("Set origin here").on_hover_text("G92 X0 Y0: jobs start from where the head is now. LaserCraft still keeps them on the bed if the laser was homed first.").clicked() {
             app.set_origin_here(ui.input(|i| i.time));
         }
         if app.laser.g92 && ui.button("Clear origin").on_hover_text("G92.1: back to the laser's own zero (Settings → Laser → Origin)").clicked() {
@@ -1180,7 +1180,7 @@ fn job_start(ui: &mut Ui, app: &mut App) {
         })
         .response
         .on_hover_text(
-            "Absolute coordinates: the job burns where it sits on the bed in BurnCraft.\nUser origin: the job's anchor point goes to a point you save.\nCurrent position: the job's anchor point goes where the head is now (a saved G-code file starts from wherever the head is when it runs).",
+            "Absolute coordinates: the job burns where it sits on the bed in LaserCraft.\nUser origin: the job's anchor point goes to a point you save.\nCurrent position: the job's anchor point goes where the head is now (a saved G-code file starts from wherever the head is when it runs).",
         );
     });
     if !gcode_laser {
@@ -1198,7 +1198,7 @@ fn job_start(ui: &mut Ui, app: &mut App) {
                 ui.label("Y");
                 ui.add(u.len(&mut js.user_origin.1, -10_000.0, 10_000.0, 0.1));
                 let homed = app.laser.connected && app.laser.homed && app.laser.origin.is_some();
-                let r = ui.add_enabled(homed, egui::Button::new("Here")).on_hover_text("Save the head's position as the user origin").on_disabled_hover_text("Connect and home the laser first, so BurnCraft knows where the head is on the bed");
+                let r = ui.add_enabled(homed, egui::Button::new("Here")).on_hover_text("Save the head's position as the user origin").on_disabled_hover_text("Connect and home the laser first, so LaserCraft knows where the head is on the bed");
                 if r.clicked() {
                     let o = app.laser.origin.unwrap_or((0.0, 0.0));
                     let pos = app.laser.pos;
@@ -1207,7 +1207,7 @@ fn job_start(ui: &mut Ui, app: &mut App) {
             });
         }
         if js.from == StartFrom::CurrentPosition && !(app.laser.homed && app.laser.origin.is_some()) {
-            ui.label(RichText::new("Not homed: BurnCraft can only check that the job is no bigger than the bed. Frame it first.").size(11.0).color(Color32::from_rgb(220, 140, 40)));
+            ui.label(RichText::new("Not homed: LaserCraft can only check that the job is no bigger than the bed. Frame it first.").size(11.0).color(Color32::from_rgb(220, 140, 40)));
         }
     }
     // saved once a drag or typing has finished, not on every frame of it

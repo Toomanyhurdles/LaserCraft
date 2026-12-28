@@ -1,7 +1,7 @@
-//! BurnCraft's own project file, `.burn`: a zip holding
+//! LaserCraft's own project file, `.burn`: a zip holding
 //!
-//! - `burncraft.json`: the format name and version, the BurnCraft that wrote it, and the whole project
-//!   (shapes, layers and their settings, and everything BurnCraft-only: relations, editable offsets and arrays,
+//! - `lasercraft.json`: the format name and version, the LaserCraft that wrote it, and the whole project
+//!   (shapes, layers and their settings, and everything LaserCraft-only: relations, editable offsets and arrays,
 //!   variable text, notes). Fields this version doesn't know are kept and written back.
 //! - `images/…`: the pictures as real PNG / JPEG files (exactly as they came in).
 //! - `thumbnail.png`: a small picture of the design.
@@ -16,30 +16,35 @@ use serde_json::{json, Map, Value};
 use std::io::{Read, Write};
 use std::sync::Arc;
 
-pub const FORMAT: &str = "BurnCraft project";
-/// The format version this BurnCraft writes (and the newest it fully understands).
+pub const FORMAT: &str = "LaserCraft project";
+/// The project's data inside the zip.
+const ENTRY: &str = "lasercraft.json";
+/// The same two names in files made by BurnCraft, the program LaserCraft was forked from: still opened.
+const OLD_FORMAT: &str = "BurnCraft project";
+const OLD_ENTRY: &str = "burncraft.json";
+/// The format version this LaserCraft writes (and the newest it fully understands).
 pub const VERSION: u64 = 1;
 /// The file type, for file managers.
 #[allow(dead_code)]
-pub const MIME: &str = "application/x-burncraft-project";
+pub const MIME: &str = "application/x-lasercraft-project";
 /// Largest single entry, and all entries together, when reading (uncompressed).
 const MAX_ENTRY: u64 = 256 * 1024 * 1024;
 const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 20_000;
-/// Fields a `.burn` had that this BurnCraft doesn't know are kept in the "extra" slots under this prefix.
+/// Fields a `.burn` had that this LaserCraft doesn't know are kept in the "extra" slots under this prefix.
 pub const KEEP: &str = "burn:";
 
 /// A `.burn` file read back.
 pub struct Loaded {
     pub doc: Document,
-    /// Parts of a LightBurn project BurnCraft doesn't edit (kept so `.lbrn2` saves stay complete).
+    /// Parts of a LightBurn project LaserCraft doesn't edit (kept so `.lbrn2` saves stay complete).
     pub kept: Vec<Node>,
     pub warnings: Vec<String>,
 }
 
-/// Is this a `.burn` file (a zip with `burncraft.json`)?
+/// Is this a `.burn` file (a zip with `lasercraft.json`)?
 pub fn looks_like(data: &[u8]) -> bool {
-    data.starts_with(b"PK\x03\x04") && data.windows(14).any(|w| w == b"burncraft.json")
+    data.starts_with(b"PK\x03\x04") && [ENTRY, OLD_ENTRY].iter().any(|e| data.windows(e.len()).any(|w| w == e.as_bytes()))
 }
 
 // ----------------------------------------------------------------------------------------------- writing
@@ -89,7 +94,7 @@ pub fn save(doc: &Document, kept: &[Node]) -> Result<Vec<u8>, String> {
             project.insert("variable_text".into(), v);
         }
     }
-    // fields from a newer BurnCraft, written back as they were
+    // fields from a newer LaserCraft, written back as they were
     let mut file = Map::new();
     for (k, v) in root_kept {
         match k.strip_prefix("^") {
@@ -99,7 +104,7 @@ pub fn save(doc: &Document, kept: &[Node]) -> Result<Vec<u8>, String> {
     }
     file.insert("format".into(), json!(FORMAT));
     file.insert("format_version".into(), json!(VERSION));
-    file.insert("written_by".into(), json!(format!("BurnCraft {}", env!("CARGO_PKG_VERSION"))));
+    file.insert("written_by".into(), json!(format!("LaserCraft {}", env!("CARGO_PKG_VERSION"))));
     file.insert("project".into(), Value::Object(project));
     let text = serde_json::to_string_pretty(&Value::Object(file)).map_err(|e| e.to_string())?;
 
@@ -108,7 +113,7 @@ pub fn save(doc: &Document, kept: &[Node]) -> Result<Vec<u8>, String> {
         let mut z = zip::ZipWriter::new(&mut out);
         let deflate = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        z.start_file("burncraft.json", deflate).map_err(|e| e.to_string())?;
+        z.start_file("lasercraft.json", deflate).map_err(|e| e.to_string())?;
         z.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
         // pictures are already compressed: stored as they are
         for (name, bytes) in &images.files {
@@ -291,9 +296,9 @@ fn thumbnail(doc: &Document) -> Option<Vec<u8>> {
 
 /// Read a `.burn` file.
 pub fn load(data: &[u8]) -> Result<Loaded, String> {
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|_| "This isn't a BurnCraft project (.burn) file, or it's damaged.".to_string())?;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|_| "This isn't a LaserCraft project (.burn) file, or it's damaged.".to_string())?;
     if zip.len() > MAX_ENTRIES {
-        return Err("This .burn file has too many parts to be a BurnCraft project.".into());
+        return Err("This .burn file has too many parts to be a LaserCraft project.".into());
     }
     let mut json_text: Option<String> = None;
     let mut images: std::collections::HashMap<String, Vec<u8>> = Default::default();
@@ -305,7 +310,7 @@ pub fn load(data: &[u8]) -> Result<Loaded, String> {
         if f.enclosed_name().is_none() || name.contains('\\') || name.starts_with('/') || name.split('/').any(|p| p == "..") {
             return Err(format!("This .burn file has a part with an unsafe name ({name}), so it wasn't opened."));
         }
-        let wanted = name == "burncraft.json" || name.strip_prefix("images/").is_some_and(safe_image_name);
+        let wanted = name == ENTRY || name == OLD_ENTRY || name.strip_prefix("images/").is_some_and(safe_image_name);
         if !wanted {
             continue;
         }
@@ -322,7 +327,7 @@ pub fn load(data: &[u8]) -> Result<Loaded, String> {
         if total > MAX_TOTAL {
             return Err("This .burn file unpacks to more than 1 GB, so it wasn't opened.".into());
         }
-        if name == "burncraft.json" {
+        if name == ENTRY || name == OLD_ENTRY {
             json_text = Some(String::from_utf8(buf).map_err(|_| "This .burn file's project data is damaged.".to_string())?);
         } else {
             images.insert(name, buf);
@@ -330,14 +335,14 @@ pub fn load(data: &[u8]) -> Result<Loaded, String> {
     }
     let text = json_text.ok_or("This .burn file has no project in it.")?;
     let file: Value = serde_json::from_str(&text).map_err(|e| format!("This .burn file's project data is damaged: {e}"))?;
-    if file.get("format").and_then(|v| v.as_str()) != Some(FORMAT) {
-        return Err("This isn't a BurnCraft project (.burn) file.".into());
+    if !matches!(file.get("format").and_then(|v| v.as_str()), Some(FORMAT | OLD_FORMAT)) {
+        return Err("This isn't a LaserCraft project (.burn) file.".into());
     }
     let mut warnings = Vec::new();
     let version = file.get("format_version").and_then(|v| v.as_u64()).unwrap_or(1);
     if version > VERSION {
-        let by = file.get("written_by").and_then(|v| v.as_str()).unwrap_or("a newer BurnCraft");
-        warnings.push(format!("This project was made by a newer BurnCraft ({by}). Everything this version understands was opened; update BurnCraft to see the rest."));
+        let by = file.get("written_by").and_then(|v| v.as_str()).unwrap_or("a newer LaserCraft");
+        warnings.push(format!("This project was made by a newer LaserCraft ({by}). Everything this version understands was opened; update LaserCraft to see the rest."));
     }
     let p = file.get("project").and_then(|v| v.as_object()).ok_or("This .burn file has no project in it.")?;
     let mut doc = Document::default();
@@ -516,7 +521,7 @@ impl ReadCtx<'_> {
                 ShapeKind::Group(ch)
             }
             other => {
-                self.warnings.push(format!("A kind of shape this BurnCraft doesn't know (\u{201c}{other}\u{201d}) was left out."));
+                self.warnings.push(format!("A kind of shape this LaserCraft doesn't know (\u{201c}{other}\u{201d}) was left out."));
                 return None;
             }
         };
@@ -540,7 +545,7 @@ impl ReadCtx<'_> {
     }
 }
 
-/// How many fields from a newer BurnCraft are in the project (they can't go into a `.lbrn2`).
+/// How many fields from a newer LaserCraft are in the project (they can't go into a `.lbrn2`).
 pub fn newer_fields(doc: &Document) -> usize {
     fn count(s: &Shape) -> usize {
         s.extra_attrs.iter().filter(|(k, _)| k.starts_with(KEEP)).count() + if let ShapeKind::Group(ch) = &s.kind { ch.iter().map(count).sum() } else { 0 }
@@ -629,11 +634,11 @@ mod tests {
         let mut z = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
         assert_eq!(z.file_names().filter(|n| n.as_ref().is_ok_and(|n| n.starts_with("images/"))).count(), 1);
         assert!(z.by_name("thumbnail.png").is_ok());
-        // layers and their settings, including LightBurn keys BurnCraft doesn't edit
+        // layers and their settings, including LightBurn keys LaserCraft doesn't edit
         let c = d.cut(2).unwrap();
         assert_eq!((c.speed, c.mode), (42.0, CutMode::Fill));
         assert!(c.extra.contains(&("someLightBurnKey".into(), "7".into())));
-        // BurnCraft-only things
+        // LaserCraft-only things
         assert_eq!(d.vartext.rows, doc.vartext.rows);
         assert_eq!(d.relations.len(), 1);
         assert_eq!(d.relations[0].ents, vec![crate::relations::Ent::Line { shape: d.shapes[0].id, a: 0, b: 1 }]);
@@ -642,7 +647,7 @@ mod tests {
         let j = |b: &[u8]| {
             let mut z = zip::ZipArchive::new(std::io::Cursor::new(b)).unwrap();
             let mut s = String::new();
-            z.by_name("burncraft.json").unwrap().read_to_string(&mut s).unwrap();
+            z.by_name("lasercraft.json").unwrap().read_to_string(&mut s).unwrap();
             s
         };
         assert_eq!(j(&bytes), j(&again));
@@ -662,9 +667,9 @@ mod tests {
         let bytes = save(&project(), &[]).unwrap();
         let mut z = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
         let mut s = String::new();
-        z.by_name("burncraft.json").unwrap().read_to_string(&mut s).unwrap();
+        z.by_name("lasercraft.json").unwrap().read_to_string(&mut s).unwrap();
         let mut v: Value = serde_json::from_str(&s).unwrap();
-        // a newer BurnCraft added things at every level
+        // a newer LaserCraft added things at every level
         v["format_version"] = json!(2);
         v["future_top"] = json!({ "x": 1 });
         v["project"]["material_library"] = json!(["oak"]);
@@ -675,14 +680,14 @@ mod tests {
             z.by_name("images/1.png").unwrap().read_to_end(&mut b).unwrap();
             b
         };
-        let newer = zip_with(&[("burncraft.json", v.to_string().as_bytes()), ("images/1.png", &img)]);
+        let newer = zip_with(&[("lasercraft.json", v.to_string().as_bytes()), ("images/1.png", &img)]);
         let l = load(&newer).unwrap();
-        assert!(l.warnings.iter().any(|w| w.contains("newer BurnCraft")));
+        assert!(l.warnings.iter().any(|w| w.contains("newer LaserCraft")));
         assert_eq!(newer_fields(&l.doc), 4);
         let resaved = save(&l.doc, &l.kept).unwrap();
         let mut z = zip::ZipArchive::new(std::io::Cursor::new(&resaved)).unwrap();
         let mut s = String::new();
-        z.by_name("burncraft.json").unwrap().read_to_string(&mut s).unwrap();
+        z.by_name("lasercraft.json").unwrap().read_to_string(&mut s).unwrap();
         let w: Value = serde_json::from_str(&s).unwrap();
         assert_eq!(w["future_top"], json!({ "x": 1 }));
         assert_eq!(w["project"]["material_library"], json!(["oak"]));
@@ -695,24 +700,35 @@ mod tests {
     }
 
     #[test]
+    fn projects_made_by_burncraft_still_open() {
+        let old = zip_with(&[(OLD_ENTRY, br#"{"format":"BurnCraft project","format_version":1,"project":{"shapes":[{"type":"ellipse","radius_x":2,"radius_y":2}]}}"#)]);
+        assert!(looks_like(&old));
+        let l = load(&old).unwrap();
+        assert_eq!(l.doc.shapes.len(), 1);
+        // saved again, it's a LaserCraft project
+        let new = save(&l.doc, &l.kept).unwrap();
+        assert!(looks_like(&new) && !new.windows(OLD_ENTRY.len()).any(|w| w == OLD_ENTRY.as_bytes()));
+    }
+
+    #[test]
     fn unsafe_or_oversized_files_are_refused() {
-        let ok = br#"{"format":"BurnCraft project","format_version":1,"project":{"shapes":[]}}"#;
-        assert!(load(&zip_with(&[("burncraft.json", ok)])).is_ok());
-        assert!(load(&zip_with(&[("burncraft.json", ok), ("../evil.png", b"x")])).is_err(), "a path climbing out");
-        assert!(load(&zip_with(&[("burncraft.json", ok), ("images/../../x", b"x")])).is_err());
-        assert!(load(&zip_with(&[("/etc/passwd", b"x"), ("burncraft.json", ok)])).is_err(), "an absolute path");
+        let ok = br#"{"format":"LaserCraft project","format_version":1,"project":{"shapes":[]}}"#;
+        assert!(load(&zip_with(&[("lasercraft.json", ok)])).is_ok());
+        assert!(load(&zip_with(&[("lasercraft.json", ok), ("../evil.png", b"x")])).is_err(), "a path climbing out");
+        assert!(load(&zip_with(&[("lasercraft.json", ok), ("images/../../x", b"x")])).is_err());
+        assert!(load(&zip_with(&[("/etc/passwd", b"x"), ("lasercraft.json", ok)])).is_err(), "an absolute path");
         // unexpected parts are never read
-        assert!(load(&zip_with(&[("burncraft.json", ok), ("other/thing.bin", b"x")])).is_ok());
+        assert!(load(&zip_with(&[("lasercraft.json", ok), ("other/thing.bin", b"x")])).is_ok());
         // a picture the project names but that isn't there: said, the rest opens
-        let missing = br#"{"format":"BurnCraft project","format_version":1,"project":{"shapes":[{"type":"picture","file":"images/9.png","transform":[1,0,0,1,0,0]},{"type":"ellipse","radius_x":2,"radius_y":2}]}}"#;
-        let l = load(&zip_with(&[("burncraft.json", missing)])).unwrap();
+        let missing = br#"{"format":"LaserCraft project","format_version":1,"project":{"shapes":[{"type":"picture","file":"images/9.png","transform":[1,0,0,1,0,0]},{"type":"ellipse","radius_x":2,"radius_y":2}]}}"#;
+        let l = load(&zip_with(&[("lasercraft.json", missing)])).unwrap();
         assert_eq!(l.doc.shapes.len(), 1);
         assert!(l.warnings[0].contains("missing"));
         // too big: the part says it's bigger than the limit
         let mut out = std::io::Cursor::new(Vec::new());
         {
             let mut z = zip::ZipWriter::new(&mut out);
-            z.start_file("burncraft.json", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true)).unwrap();
+            z.start_file("lasercraft.json", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true)).unwrap();
             let zeros = vec![b' '; 1 << 20];
             for _ in 0..(MAX_ENTRY / (1 << 20) + 1) {
                 z.write_all(&zeros).unwrap();
@@ -723,7 +739,7 @@ mod tests {
         assert!(e.contains("too big"), "{e}");
         // not a .burn at all
         assert!(load(b"hello").is_err());
-        assert!(load(&zip_with(&[("burncraft.json", br#"{"format":"something else"}"#)])).is_err());
+        assert!(load(&zip_with(&[("lasercraft.json", br#"{"format":"something else"}"#)])).is_err());
     }
 
     #[test]

@@ -1,8 +1,8 @@
-//! BurnCraft look: neutral grays with a warm "burn" accent, rounded controls.
+//! LaserCraft look: neutral grays with a warm "burn" accent, rounded controls.
 
 use egui::{Color32, CornerRadius, Stroke};
 
-/// BurnCraft burgundy (from the app icon) for fills, and a brighter tint for lines and text.
+/// LaserCraft burgundy (from the app icon) for fills, and a brighter tint for lines and text.
 pub const ACCENT_DEEP: Color32 = Color32::from_rgb(122, 16, 52);
 pub const ACCENT: Color32 = Color32::from_rgb(178, 34, 78);
 pub const ACCENT_SOFT_DARK: Color32 = Color32::from_rgba_premultiplied(62, 10, 28, 150);

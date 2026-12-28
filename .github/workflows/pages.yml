@@ -1,4 +1,4 @@
-# Publishes the browser version to GitHub Pages (https://amruthwo.github.io/BurnCraft/).
+# Publishes the browser version to GitHub Pages (https://toomanyhurdles.github.io/LaserCraft/).
 # Runs on version tags like v0.1.0, so the web version matches the latest release, or by hand from the Actions tab.
 name: Web (GitHub Pages)
 
@@ -25,7 +25,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: wasm32-unknown-unknown }
       - run: cargo install trunk --locked
-      # relative URLs, because Pages serves the site from /BurnCraft/ rather than the domain root
+      # relative URLs, because Pages serves the site from /LaserCraft/ rather than the domain root
       - run: trunk build --release --public-url ./ web/index.html --dist dist/web
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist/web }

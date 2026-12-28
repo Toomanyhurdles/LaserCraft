@@ -1,8 +1,8 @@
 //! Model Context Protocol (JSON-RPC 2.0 over stdio).
 //!
-//! * Client: BurnCraft starts an MCP server the user configured and calls one of its tools with the image,
+//! * Client: LaserCraft starts an MCP server the user configured and calls one of its tools with the image,
 //!   expecting outlines back (JSON polylines or SVG path data, in pixel coordinates).
-//! * Server: `burncraft --mcp` lets an AI assistant trace images and add outlines to projects.
+//! * Server: `lasercraft --mcp` lets an AI assistant trace images and add outlines to projects.
 
 use crate::geom::*;
 use crate::settings::McpConfig;
@@ -57,7 +57,7 @@ pub fn call_outline_tool(cfg: &McpConfig, png: &[u8], w: u32, h: u32) -> Result<
             }
         }
     };
-    send(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":PROTOCOL,"capabilities":{},"clientInfo":{"name":"BurnCraft","version":env!("CARGO_PKG_VERSION")}}}))?;
+    send(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":PROTOCOL,"capabilities":{},"clientInfo":{"name":"LaserCraft","version":env!("CARGO_PKG_VERSION")}}}))?;
     wait(1, 30)?;
     send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}))?;
     let b64 = base64::engine::general_purpose::STANDARD.encode(png);
@@ -295,7 +295,7 @@ fn tool_list() -> Value {
             "threshold":{"type":"number","description":"0-255, pixels darker than this are traced (default 128)"},
             "smoothness":{"type":"number"},"ignore_less_than":{"type":"number"},"invert":{"type":"boolean"}},
           "required":["path"]}},
-        {"name":"project_summary","description":"List the layers and shapes in a BurnCraft / LightBurn project (.lbrn2/.lbrn).",
+        {"name":"project_summary","description":"List the layers and shapes in a LaserCraft / LightBurn project (.lbrn2/.lbrn).",
          "inputSchema":{"type":"object","properties":{"project":{"type":"string"}},"required":["project"]}},
         {"name":"add_outlines","description":"Add outlines (mm, y up) to a project as one path shape on a layer; creates the project if it doesn't exist.",
          "inputSchema":{"type":"object","properties":{
@@ -404,7 +404,7 @@ pub fn handle_request(req: &Value) -> Option<Value> {
         "initialize" => json!({
             "protocolVersion": params.get("protocolVersion").and_then(|v| v.as_str()).unwrap_or(PROTOCOL),
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "burncraft", "version": env!("CARGO_PKG_VERSION")}
+            "serverInfo": {"name": "lasercraft", "version": env!("CARGO_PKG_VERSION")}
         }),
         "tools/list" => json!({"tools": tool_list()}),
         "tools/call" => {

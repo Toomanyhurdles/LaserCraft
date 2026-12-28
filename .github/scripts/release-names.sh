@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Gives every release file one naming scheme, whatever tool built it:
-#   burncraft-<version>-<os>-<processor>[-<kind>].<ext>
-# e.g. burncraft-0.1.3-linux-x86_64.rpm, burncraft-0.1.3-windows-arm64-setup.exe,
-#      burncraft-0.1.3-macos-universal.dmg, burncraft-0.1.3-web.zip
-# Processors are spelled x86_64, arm64 and riscv64. BurnCraft's update checker (src/update.rs) finds files by
+#   lasercraft-<version>-<os>-<processor>[-<kind>].<ext>
+# e.g. lasercraft-0.1.3-linux-x86_64.rpm, lasercraft-0.1.3-windows-arm64-setup.exe,
+#      lasercraft-0.1.3-macos-universal.dmg, lasercraft-0.1.3-web.zip
+# Processors are spelled x86_64, arm64 and riscv64. LaserCraft's update checker (src/update.rs) finds files by
 # their extension, OS word and processor name, so keep those in any change to this scheme.
 #
 # Usage: release-names.sh <folder> <version>   (renames the files in <folder> and its subfolders, in place)
@@ -11,7 +11,7 @@ set -euo pipefail
 dir=$1
 ver=$2
 
-# the processor named in a file name, in BurnCraft's spelling (empty if there isn't one)
+# the processor named in a file name, in LaserCraft's spelling (empty if there isn't one)
 arch_of() {
   case "$1" in
     *x86_64* | *amd64* | *x64*) echo x86_64 ;;
@@ -47,7 +47,7 @@ while IFS= read -r -d '' f; do
     echo "::warning::left as is (no processor in its name): $b"
     continue
   fi
-  new="burncraft-$ver-$new"
+  new="lasercraft-$ver-$new"
   [ "$b" = "$new" ] && continue
   target="$(dirname "$f")/$new"
   if [ -e "$target" ]; then

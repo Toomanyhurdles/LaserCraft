@@ -150,13 +150,13 @@ pub struct Settings {
     pub autosave_minutes: f64,
     /// The "save as .burn to keep everything" hint was shown (once, when saving a LightBurn project).
     pub burn_hint_shown: bool,
-    /// Use the system's window title bar instead of BurnCraft's own (window buttons on the tab row).
+    /// Use the system's window title bar instead of LaserCraft's own (window buttons on the tab row).
     pub system_title_bar: bool,
     /// The Welcome Tour has been seen (finished or skipped), so it doesn't start by itself again.
     pub tour_done: bool,
     /// Camera source and alignment.
     pub camera: crate::camera::CameraSettings,
-    /// Ask GitHub for a newer version when BurnCraft starts.
+    /// Ask GitHub for a newer version when LaserCraft starts.
     pub check_updates: bool,
     /// Nest options (spacing, margin, rotations…).
     pub nest: crate::nest::NestSettings,
@@ -265,7 +265,7 @@ impl Default for Settings {
 }
 
 #[cfg(target_arch = "wasm32")]
-const WEB_KEY: &str = "burncraft.settings";
+const WEB_KEY: &str = "lasercraft.settings";
 
 #[cfg(target_arch = "wasm32")]
 fn web_storage() -> Option<web_sys::Storage> {
@@ -273,7 +273,7 @@ fn web_storage() -> Option<web_sys::Storage> {
 }
 
 pub fn config_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("org", "BurnCraft", "BurnCraft").map(|p| p.config_dir().to_path_buf())
+    directories::ProjectDirs::from("org", "LaserCraft", "LaserCraft").map(|p| p.config_dir().to_path_buf())
 }
 
 impl Settings {

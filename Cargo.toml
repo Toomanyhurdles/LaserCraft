@@ -1,17 +1,17 @@
 [package]
-name = "burncraft"
+name = "lasercraft"
 version = "0.1.8"
 edition = "2021"
-description = "BurnCraft: an open-source laser design and control app (LightBurn-compatible projects)"
+description = "LaserCraft: an open-source laser design and control app (LightBurn-compatible projects)"
 readme = "README.md"
-homepage = "https://github.com/amruthwo/BurnCraft"
-repository = "https://github.com/amruthwo/BurnCraft"
+homepage = "https://github.com/Toomanyhurdles/LaserCraft"
+repository = "https://github.com/Toomanyhurdles/LaserCraft"
 license = "GPL-3.0-or-later"
 keywords = ["laser", "cnc", "cad", "lightburn", "gcode"]
 categories = ["graphics", "science::robotics"]
 
 [[bin]]
-name = "burncraft"
+name = "lasercraft"
 path = "src/main.rs"
 
 [dependencies]
@@ -76,28 +76,28 @@ opt-level = 2
 # ---------------------------------------------------------------- packaging
 # Installers are made by `cargo packager --release` (cargo-packager): .deb, .AppImage, .dmg, .app, .msi (WiX), NSIS .exe.
 [package.metadata.packager]
-product-name = "BurnCraft"
-identifier = "org.burncraft.BurnCraft"
+product-name = "LaserCraft"
+identifier = "org.lasercraft.LaserCraft"
 category = "GraphicsAndDesign"
 description = "Design, trace and burn — an open-source laser app that opens LightBurn projects"
 before-packaging-command = "cargo build --release"
 out-dir = "dist"
-icons = ["packaging/icons/burncraft.png", "packaging/icons/burncraft.ico", "packaging/icons/burncraft.icns"]
+icons = ["packaging/icons/lasercraft.png", "packaging/icons/lasercraft.ico", "packaging/icons/lasercraft.icns"]
 formats = ["deb", "appimage", "dmg", "app", "wix", "nsis"]
 resources = []
-# BurnCraft's own project files open in BurnCraft (Windows installers, macOS app; the .deb also gets the
-# MIME type from packaging/linux/org.burncraft.BurnCraft.mime.xml)
+# LaserCraft's own project files open in LaserCraft (Windows installers, macOS app; the .deb also gets the
+# MIME type from packaging/linux/org.lasercraft.LaserCraft.mime.xml)
 [[package.metadata.packager.file-associations]]
 extensions = ["burn"]
-mime-type = "application/x-burncraft-project"
-description = "BurnCraft project"
-name = "BurnCraft project"
+mime-type = "application/x-lasercraft-project"
+description = "LaserCraft project"
+name = "LaserCraft project"
 # (role: cargo-packager's default, Editor; it only accepts the lower-case spelling)
 
 [package.metadata.packager.deb]
 depends = ["libgl1", "libxkbcommon0", "libwayland-client0"]
-desktop-template = "packaging/linux/burncraft.desktop"
-files = { "packaging/linux/70-burncraft-k40.rules" = "usr/lib/udev/rules.d/70-burncraft-k40.rules", "packaging/linux/org.burncraft.BurnCraft.mime.xml" = "usr/share/mime/packages/org.burncraft.BurnCraft.xml" }
+desktop-template = "packaging/linux/lasercraft.desktop"
+files = { "packaging/linux/70-lasercraft-k40.rules" = "usr/lib/udev/rules.d/70-lasercraft-k40.rules", "packaging/linux/org.lasercraft.LaserCraft.mime.xml" = "usr/share/mime/packages/org.lasercraft.LaserCraft.xml" }
 
 [package.metadata.packager.appimage]
 bins = []
@@ -105,20 +105,20 @@ bins = []
 # .rpm via `cargo generate-rpm` (cargo-generate-rpm)
 [package.metadata.generate-rpm]
 assets = [
-    { source = "target/release/burncraft", dest = "/usr/bin/burncraft", mode = "755" },
-    { source = "packaging/linux/burncraft.desktop", dest = "/usr/share/applications/org.burncraft.BurnCraft.desktop", mode = "644" },
-    { source = "packaging/icons/burncraft.svg", dest = "/usr/share/icons/hicolor/scalable/apps/org.burncraft.BurnCraft.svg", mode = "644" },
-    { source = "packaging/linux/org.burncraft.BurnCraft.metainfo.xml", dest = "/usr/share/metainfo/org.burncraft.BurnCraft.metainfo.xml", mode = "644" },
-    { source = "packaging/linux/70-burncraft-k40.rules", dest = "/usr/lib/udev/rules.d/70-burncraft-k40.rules", mode = "644" },
-    { source = "packaging/linux/org.burncraft.BurnCraft.mime.xml", dest = "/usr/share/mime/packages/org.burncraft.BurnCraft.xml", mode = "644" },
-    { source = "packaging/icons/burncraft-16.png", dest = "/usr/share/icons/hicolor/16x16/apps/org.burncraft.BurnCraft.png", mode = "644" },
-    { source = "packaging/icons/burncraft-24.png", dest = "/usr/share/icons/hicolor/24x24/apps/org.burncraft.BurnCraft.png", mode = "644" },
-    { source = "packaging/icons/burncraft-32.png", dest = "/usr/share/icons/hicolor/32x32/apps/org.burncraft.BurnCraft.png", mode = "644" },
-    { source = "packaging/icons/burncraft-48.png", dest = "/usr/share/icons/hicolor/48x48/apps/org.burncraft.BurnCraft.png", mode = "644" },
-    { source = "packaging/icons/burncraft-64.png", dest = "/usr/share/icons/hicolor/64x64/apps/org.burncraft.BurnCraft.png", mode = "644" },
-    { source = "packaging/icons/burncraft-128.png", dest = "/usr/share/icons/hicolor/128x128/apps/org.burncraft.BurnCraft.png", mode = "644" },
-    { source = "packaging/icons/burncraft-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/org.burncraft.BurnCraft.png", mode = "644" },
-    { source = "packaging/icons/burncraft-512.png", dest = "/usr/share/icons/hicolor/512x512/apps/org.burncraft.BurnCraft.png", mode = "644" },
+    { source = "target/release/lasercraft", dest = "/usr/bin/lasercraft", mode = "755" },
+    { source = "packaging/linux/lasercraft.desktop", dest = "/usr/share/applications/org.lasercraft.LaserCraft.desktop", mode = "644" },
+    { source = "packaging/icons/lasercraft.svg", dest = "/usr/share/icons/hicolor/scalable/apps/org.lasercraft.LaserCraft.svg", mode = "644" },
+    { source = "packaging/linux/org.lasercraft.LaserCraft.metainfo.xml", dest = "/usr/share/metainfo/org.lasercraft.LaserCraft.metainfo.xml", mode = "644" },
+    { source = "packaging/linux/70-lasercraft-k40.rules", dest = "/usr/lib/udev/rules.d/70-lasercraft-k40.rules", mode = "644" },
+    { source = "packaging/linux/org.lasercraft.LaserCraft.mime.xml", dest = "/usr/share/mime/packages/org.lasercraft.LaserCraft.xml", mode = "644" },
+    { source = "packaging/icons/lasercraft-16.png", dest = "/usr/share/icons/hicolor/16x16/apps/org.lasercraft.LaserCraft.png", mode = "644" },
+    { source = "packaging/icons/lasercraft-24.png", dest = "/usr/share/icons/hicolor/24x24/apps/org.lasercraft.LaserCraft.png", mode = "644" },
+    { source = "packaging/icons/lasercraft-32.png", dest = "/usr/share/icons/hicolor/32x32/apps/org.lasercraft.LaserCraft.png", mode = "644" },
+    { source = "packaging/icons/lasercraft-48.png", dest = "/usr/share/icons/hicolor/48x48/apps/org.lasercraft.LaserCraft.png", mode = "644" },
+    { source = "packaging/icons/lasercraft-64.png", dest = "/usr/share/icons/hicolor/64x64/apps/org.lasercraft.LaserCraft.png", mode = "644" },
+    { source = "packaging/icons/lasercraft-128.png", dest = "/usr/share/icons/hicolor/128x128/apps/org.lasercraft.LaserCraft.png", mode = "644" },
+    { source = "packaging/icons/lasercraft-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/org.lasercraft.LaserCraft.png", mode = "644" },
+    { source = "packaging/icons/lasercraft-512.png", dest = "/usr/share/icons/hicolor/512x512/apps/org.lasercraft.LaserCraft.png", mode = "644" },
 ]
 release = "1"
 summary = "Laser design and control app that opens LightBurn projects"

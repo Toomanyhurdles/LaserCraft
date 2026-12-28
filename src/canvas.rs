@@ -2795,7 +2795,7 @@ fn welcome(ui: &mut Ui, app: &App, rect: Rect, run: &mut Vec<Action>) {
     egui::Frame::NONE.fill(col.panel.gamma_multiply(0.97)).corner_radius(14.0).stroke(Stroke::new(1.0, col.border)).inner_margin(22.0).show(&mut child, |ui| {
         ui.set_width(card.width() - 44.0);
         ui.vertical_centered(|ui| {
-            ui.label(egui::RichText::new("Welcome to BurnCraft").size(22.0).strong());
+            ui.label(egui::RichText::new("Welcome to LaserCraft").size(22.0).strong());
             ui.add_space(4.0);
             ui.label(egui::RichText::new("Design, trace and burn — open LightBurn projects too.").color(col.weak));
             ui.add_space(16.0);
@@ -3134,7 +3134,7 @@ mod tests {
 pub const MIN_SCREEN_STEP: f64 = 0.5;
 pub const DOT_SIZE_PX: f64 = 1.0;
 
-/// `burncraft --bench <file>`: open a project and time the work a frame does, to find what makes big files slow.
+/// `lasercraft --bench <file>`: open a project and time the work a frame does, to find what makes big files slow.
 pub fn bench(path: &std::path::Path) {
     let t = std::time::Instant::now();
     let text = std::fs::read_to_string(path).unwrap_or_default();

@@ -290,14 +290,14 @@ fn materials_window(ctx: &Context, app: &mut App) {
     }
     if export {
         let bytes = app.materials.to_json().into_bytes();
-        match app.save_file("BurnCraft materials", &["json"], "burncraft-materials.json", &bytes) {
+        match app.save_file("LaserCraft materials", &["json"], "lasercraft-materials.json", &bytes) {
             Ok(_) => app.toast("Materials exported", now),
             Err(Some(e)) => app.error(format!("Could not export the materials: {e}"), now),
             Err(None) => {}
         }
     }
     if import {
-        app.pick_file(crate::app::Pick::Materials, "BurnCraft materials", &["json"], now);
+        app.pick_file(crate::app::Pick::Materials, "LaserCraft materials", &["json"], now);
     }
     if !open {
         app.win_materials = false;

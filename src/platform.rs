@@ -123,11 +123,11 @@ mod web {
 #[cfg(target_arch = "wasm32")]
 pub use web::*;
 
-/// What BurnCraft puts on the system clipboard when it copies shapes, so a later paste knows the shapes
+/// What LaserCraft puts on the system clipboard when it copies shapes, so a later paste knows the shapes
 /// are newer than any picture copied elsewhere.
-pub const CLIP_MARKER: &str = "BurnCraft shapes";
+pub const CLIP_MARKER: &str = "LaserCraft shapes";
 
-/// One clipboard for the whole run: on Linux whatever BurnCraft copies is only available while this lives.
+/// One clipboard for the whole run: on Linux whatever LaserCraft copies is only available while this lives.
 #[cfg(not(target_arch = "wasm32"))]
 fn with_clipboard<R>(f: impl FnOnce(&mut arboard::Clipboard) -> Option<R>) -> Option<R> {
     static CB: std::sync::OnceLock<std::sync::Mutex<Option<arboard::Clipboard>>> = std::sync::OnceLock::new();
@@ -144,7 +144,7 @@ pub fn png_bytes(w: u32, h: u32, rgba: Vec<u8>) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The picture on the clipboard as raw pixels (width, height, RGBA), to recognize BurnCraft's own.
+/// The picture on the clipboard as raw pixels (width, height, RGBA), to recognize LaserCraft's own.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn clipboard_image_raw() -> Option<(usize, usize, Vec<u8>)> {
     let img = with_clipboard(|cb| cb.get_image().ok())?;

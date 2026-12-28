@@ -11,7 +11,7 @@ use std::sync::Arc;
 struct Shared {
     verts: HashMap<String, Vec<Vert>>,
     prims: HashMap<String, PrimSpec>,
-    /// Pictures without BurnCraft's own dither setting (ids): they take their layer's, as LightBurn keeps it
+    /// Pictures without LaserCraft's own dither setting (ids): they take their layer's, as LightBurn keeps it
     /// per layer.
     dither_from_layer: Vec<u64>,
 }
@@ -26,7 +26,7 @@ enum PrimSpec {
 pub struct Loaded {
     pub doc: Document,
     pub warnings: Vec<String>,
-    /// Root children BurnCraft doesn't model (UIPrefs, VariableText...), written back unchanged.
+    /// Root children LaserCraft doesn't model (UIPrefs, VariableText...), written back unchanged.
     pub kept: Vec<Node>,
 }
 
@@ -68,7 +68,7 @@ pub fn load_str(src: &str) -> Result<Loaded, String> {
         }
     }
     doc.cuts.sort_by_key(|c| c.index);
-    // pictures take their layer's dither mode (LightBurn's ditherMode) unless BurnCraft saved its own
+    // pictures take their layer's dither mode (LightBurn's ditherMode) unless LaserCraft saved its own
     if !shared.dither_from_layer.is_empty() {
         let modes: HashMap<usize, Dither> = doc.cuts.iter().filter_map(|c| c.extra.iter().find(|(k, _)| k == "ditherMode").and_then(|(_, v)| Dither::from_lbrn_name(v)).map(|d| (c.index, d))).collect();
         fn walk(s: &mut Shape, ids: &[u64], modes: &HashMap<usize, Dither>) {
@@ -142,7 +142,7 @@ pub fn parse_cut(n: &Node) -> CutSetting {
             "kerf" => cs.kerf = f.unwrap_or(0.0),
             "frequency" => cs.frequency = f.unwrap_or(cs.frequency),
             "floodFill" => cs.fill_individually = b,
-            // BurnCraft's own: tabs (LightBurn ignores it)
+            // LaserCraft's own: tabs (LightBurn ignores it)
             "BcTabs" => cs.tabs = serde_json::from_str(&v).unwrap_or_default(),
             "BcMaterial" => cs.material = v.chars().take(200).collect(),
             "BcPulseWidth" => cs.pulse_width = f.filter(|v| v.is_finite()).map(|v| v.clamp(1.0, 65535.0) as u16),
@@ -404,7 +404,7 @@ fn parse_shape(n: &Node, shared: &mut Shared, warnings: &mut Vec<String>) -> Opt
             match parse_path_data(n, shared) {
                 Some(pd) => ShapeKind::Path(pd),
                 None => {
-                    warnings.push(format!("Skipped a \u{201c}{other}\u{201d} shape BurnCraft can't show yet."));
+                    warnings.push(format!("Skipped a \u{201c}{other}\u{201d} shape LaserCraft can't show yet."));
                     return None;
                 }
             }
@@ -514,18 +514,18 @@ fn shape_node(s: &Shape) -> Node {
             if style.variable {
                 n.set("BcVar", "1");
             }
-            // text along a curve: BurnCraft's own (LightBurn shows the saved outline)
+            // text along a curve: LaserCraft's own (LightBurn shows the saved outline)
             if let Some(tp) = &style.path {
                 n.set("BcTextPath", serde_json::to_string(tp).unwrap_or_default());
             }
-            // warped text: BurnCraft's own too (LightBurn shows the saved, bent outline)
+            // warped text: LaserCraft's own too (LightBurn shows the saved, bent outline)
             if let Some(w) = &style.warp {
                 n.set("BcWarp", serde_json::to_string(w).unwrap_or_default());
             }
         }
         ShapeKind::Bitmap { w, h, data, adjust } => {
             n.set("W", fmt_num(*w)).set("H", fmt_num(*h)).set("Gamma", fmt_num(adjust.gamma)).set("Contrast", fmt_num(adjust.contrast)).set("Brightness", fmt_num(adjust.brightness));
-            // BurnCraft keeps these per picture (LightBurn ignores them; its layer's ditherMode is set below)
+            // LaserCraft keeps these per picture (LightBurn ignores them; its layer's ditherMode is set below)
             n.set("BcDither", format!("{:?}", adjust.dither));
             if adjust.invert {
                 n.set("BcInvert", "1");
@@ -632,7 +632,7 @@ pub fn cut_node(c: &CutSetting) -> Node {
 
 pub fn save_string(doc: &Document, kept: &[Node]) -> String {
     let mut root = Node::new("LightBurnProject");
-    root.set("AppVersion", format!("BurnCraft {}", env!("CARGO_PKG_VERSION")))
+    root.set("AppVersion", format!("LaserCraft {}", env!("CARGO_PKG_VERSION")))
         .set("FormatVersion", "1")
         .set("MaterialHeight", fmt_num(doc.material_height))
         .set("MirrorX", if doc.mirror_x { "True" } else { "False" })

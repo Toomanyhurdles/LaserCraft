@@ -1,4 +1,4 @@
-//! DXF in and out (written for BurnCraft from the published DXF reference).
+//! DXF in and out (written for LaserCraft from the published DXF reference).
 //!
 //! Import reads text DXF files: LINE, LWPOLYLINE and POLYLINE (with arc "bulges"), ARC, CIRCLE, ELLIPSE,
 //! SPLINE (drawn finely as lines) and block references (INSERT, nested, with their placement), with the units
@@ -215,7 +215,7 @@ pub fn import(data: &[u8]) -> Result<crate::svg::Imported, String> {
         out.notes.push(format!("{n} {what} left out"));
     }
     if out.paths.is_empty() && out.on_layers.is_empty() {
-        return Err(if out.skipped_text > 0 { "This DXF only has text. Explode the text into lines (or convert it to geometry) in your CAD program first.".into() } else { "This DXF has no shapes BurnCraft can use.".into() });
+        return Err(if out.skipped_text > 0 { "This DXF only has text. Explode the text into lines (or convert it to geometry) in your CAD program first.".into() } else { "This DXF has no shapes LaserCraft can use.".into() });
     }
     Ok(out)
 }
@@ -224,7 +224,7 @@ struct Ctx<'a> {
     layers: &'a HashMap<String, Layer>,
     blocks: &'a HashMap<String, Block>,
     /// Entities still allowed to be drawn: blocks inside blocks (and MINSERT grids) can multiply a small
-    /// file into billions of pieces, so the drawing stops here instead of freezing BurnCraft.
+    /// file into billions of pieces, so the drawing stops here instead of freezing LaserCraft.
     left: std::cell::Cell<u64>,
 }
 
@@ -436,7 +436,7 @@ fn de_boor(p: usize, knots: &[f64], ctrl: &[P2], w: &[f64], t: f64) -> P2 {
 
 // ------------------------------------------------------------------------------------------------- export
 
-/// The shapes as a DXF drawing (R12, millimeters; each BurnCraft layer a DXF layer in its color). Pictures
+/// The shapes as a DXF drawing (R12, millimeters; each LaserCraft layer a DXF layer in its color). Pictures
 /// can't go in a DXF: returns how many were left out.
 pub fn export(shapes: &[Shape]) -> (String, usize) {
     let mut ents = String::new();
@@ -455,7 +455,7 @@ pub fn export(shapes: &[Shape]) -> (String, usize) {
     let mut put = |c: i32, v: &str| {
         out.push_str(&format!("{c}\n{v}\n"));
     };
-    put(999, "BurnCraft");
+    put(999, "LaserCraft");
     put(0, "SECTION");
     put(2, "HEADER");
     for (k, v) in [("$ACADVER", "AC1009"), ("$INSUNITS", "4"), ("$MEASUREMENT", "1")] {

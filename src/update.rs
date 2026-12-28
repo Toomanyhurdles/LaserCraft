@@ -1,11 +1,11 @@
-//! Update checker: asks GitHub for the latest BurnCraft release, and downloads the file that matches how this
+//! Update checker: asks GitHub for the latest LaserCraft release, and downloads the file that matches how this
 //! copy was installed (.rpm, .deb, Flatpak, AppImage, tarball, Windows installer or zip, macOS .dmg) and its
 //! processor (x86_64, arm64, riscv64). Nothing is installed by itself: the downloaded file is handed to the
 //! system (software installer, Windows installer, Finder) or shown in its folder.
 
 use serde_json::Value;
 
-pub const REPO: &str = "amruthwo/BurnCraft";
+pub const REPO: &str = "Toomanyhurdles/LaserCraft";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +107,7 @@ pub fn detect() -> InstallKind {
             exe: &exe_s,
             flatpak: std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists(),
             appimage: std::env::var_os("APPIMAGE").is_some(),
-            dpkg_owns: std::path::Path::new("/var/lib/dpkg/info/burncraft.list").exists(),
+            dpkg_owns: std::path::Path::new("/var/lib/dpkg/info/lasercraft.list").exists(),
             rpm_system: std::path::Path::new("/var/lib/rpm").exists() || std::path::Path::new("/usr/lib/sysimage/rpm").exists(),
             uninstaller_beside: beside("uninstall.exe") || beside("Uninstall.exe"),
         };
@@ -174,7 +174,7 @@ pub fn parse_release(v: &Value) -> Result<Release, String> {
         .unwrap_or_default();
     Ok(Release {
         tag,
-        page: v.get("html_url").and_then(|t| t.as_str()).unwrap_or("https://github.com/amruthwo/BurnCraft/releases").to_string(),
+        page: v.get("html_url").and_then(|t| t.as_str()).unwrap_or("https://github.com/Toomanyhurdles/LaserCraft/releases").to_string(),
         notes: v.get("body").and_then(|t| t.as_str()).unwrap_or("").to_string(),
         assets,
     })
@@ -246,7 +246,7 @@ pub mod net {
             let r = (|| {
                 let mut resp = agent()
                     .get(format!("https://api.github.com/repos/{REPO}/releases/latest"))
-                    .header("User-Agent", format!("BurnCraft/{CURRENT}"))
+                    .header("User-Agent", format!("LaserCraft/{CURRENT}"))
                     .header("Accept", "application/vnd.github+json")
                     .call()
                     .map_err(|e| format!("couldn't reach GitHub ({e})"))?;
@@ -285,7 +285,7 @@ pub mod net {
             let dest = dir.join(&name);
             let part = dir.join(format!("{name}.part"));
             let r = (|| {
-                let resp = agent().get(&asset.url).header("User-Agent", format!("BurnCraft/{CURRENT}")).call().map_err(|e| format!("download failed ({e})"))?;
+                let resp = agent().get(&asset.url).header("User-Agent", format!("LaserCraft/{CURRENT}")).call().map_err(|e| format!("download failed ({e})"))?;
                 let mut reader = resp.into_body().into_reader();
                 let mut file = std::fs::File::create(&part).map_err(|e| format!("can't write {} ({e})", part.display()))?;
                 let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
@@ -348,24 +348,24 @@ mod tests {
     fn release() -> Release {
         // the real v0.1.2 file names
         let names = [
-            "burncraft-0.1.2-1.aarch64.rpm",
-            "burncraft-0.1.2-1.x86_64.rpm",
-            "BurnCraft-0.1.2-macos-universal.app.zip",
-            "BurnCraft-0.1.2-macos-universal.dmg",
-            "burncraft-freebsd-arm64.tar.gz",
-            "burncraft-freebsd-x86_64.tar.gz",
-            "burncraft-linux-arm64.tar.gz",
-            "burncraft-linux-riscv64.tar.gz",
-            "burncraft-linux-x86_64.tar.gz",
-            "burncraft-web.zip",
-            "burncraft-windows-arm64-portable.zip",
-            "burncraft-windows-x86_64-portable.zip",
-            "burncraft.flatpak",
-            "burncraft_0.1.2_amd64.deb",
-            "burncraft_0.1.2_arm64-setup.exe",
-            "burncraft_0.1.2_arm64.deb",
-            "burncraft_0.1.2_x64-setup.exe",
-            "burncraft_0.1.2_x64_en-US.msi",
+            "lasercraft-0.1.2-1.aarch64.rpm",
+            "lasercraft-0.1.2-1.x86_64.rpm",
+            "LaserCraft-0.1.2-macos-universal.app.zip",
+            "LaserCraft-0.1.2-macos-universal.dmg",
+            "lasercraft-freebsd-arm64.tar.gz",
+            "lasercraft-freebsd-x86_64.tar.gz",
+            "lasercraft-linux-arm64.tar.gz",
+            "lasercraft-linux-riscv64.tar.gz",
+            "lasercraft-linux-x86_64.tar.gz",
+            "lasercraft-web.zip",
+            "lasercraft-windows-arm64-portable.zip",
+            "lasercraft-windows-x86_64-portable.zip",
+            "lasercraft.flatpak",
+            "lasercraft_0.1.2_amd64.deb",
+            "lasercraft_0.1.2_arm64-setup.exe",
+            "lasercraft_0.1.2_arm64.deb",
+            "lasercraft_0.1.2_x64-setup.exe",
+            "lasercraft_0.1.2_x64_en-US.msi",
         ];
         Release { tag: "v0.1.2".into(), page: String::new(), notes: String::new(), assets: names.iter().map(|n| Asset { name: n.to_string(), url: format!("https://x/{n}"), size: 1, digest: None }).collect() }
     }
@@ -374,20 +374,20 @@ mod tests {
     fn picks_the_file_for_this_install_and_processor() {
         let r = release();
         let pick = |k, a| pick_asset(&r, k, a).map(|x| x.name.clone());
-        assert_eq!(pick(InstallKind::Rpm, "x86_64").as_deref(), Some("burncraft-0.1.2-1.x86_64.rpm"));
-        assert_eq!(pick(InstallKind::Rpm, "aarch64").as_deref(), Some("burncraft-0.1.2-1.aarch64.rpm"));
+        assert_eq!(pick(InstallKind::Rpm, "x86_64").as_deref(), Some("lasercraft-0.1.2-1.x86_64.rpm"));
+        assert_eq!(pick(InstallKind::Rpm, "aarch64").as_deref(), Some("lasercraft-0.1.2-1.aarch64.rpm"));
         assert_eq!(pick(InstallKind::Rpm, "riscv64"), None, "no riscv64 rpm: don't offer another processor's");
-        assert_eq!(pick(InstallKind::Deb, "x86_64").as_deref(), Some("burncraft_0.1.2_amd64.deb"));
-        assert_eq!(pick(InstallKind::Deb, "aarch64").as_deref(), Some("burncraft_0.1.2_arm64.deb"));
-        assert_eq!(pick(InstallKind::Flatpak, "x86_64").as_deref(), Some("burncraft.flatpak"));
+        assert_eq!(pick(InstallKind::Deb, "x86_64").as_deref(), Some("lasercraft_0.1.2_amd64.deb"));
+        assert_eq!(pick(InstallKind::Deb, "aarch64").as_deref(), Some("lasercraft_0.1.2_arm64.deb"));
+        assert_eq!(pick(InstallKind::Flatpak, "x86_64").as_deref(), Some("lasercraft.flatpak"));
         assert_eq!(pick(InstallKind::Flatpak, "aarch64"), None);
-        assert_eq!(pick(InstallKind::LinuxTarball, "riscv64").as_deref(), Some("burncraft-linux-riscv64.tar.gz"));
-        assert_eq!(pick(InstallKind::FreeBsdTarball, "x86_64").as_deref(), Some("burncraft-freebsd-x86_64.tar.gz"));
-        assert_eq!(pick(InstallKind::WindowsMsi, "x86_64").as_deref(), Some("burncraft_0.1.2_x64_en-US.msi"));
-        assert_eq!(pick(InstallKind::WindowsMsi, "aarch64").as_deref(), Some("burncraft_0.1.2_arm64-setup.exe"), "no arm64 msi: the setup .exe");
-        assert_eq!(pick(InstallKind::WindowsSetup, "x86_64").as_deref(), Some("burncraft_0.1.2_x64-setup.exe"));
-        assert_eq!(pick(InstallKind::WindowsPortable, "aarch64").as_deref(), Some("burncraft-windows-arm64-portable.zip"));
-        assert_eq!(pick(InstallKind::MacApp, "aarch64").as_deref(), Some("BurnCraft-0.1.2-macos-universal.dmg"));
+        assert_eq!(pick(InstallKind::LinuxTarball, "riscv64").as_deref(), Some("lasercraft-linux-riscv64.tar.gz"));
+        assert_eq!(pick(InstallKind::FreeBsdTarball, "x86_64").as_deref(), Some("lasercraft-freebsd-x86_64.tar.gz"));
+        assert_eq!(pick(InstallKind::WindowsMsi, "x86_64").as_deref(), Some("lasercraft_0.1.2_x64_en-US.msi"));
+        assert_eq!(pick(InstallKind::WindowsMsi, "aarch64").as_deref(), Some("lasercraft_0.1.2_arm64-setup.exe"), "no arm64 msi: the setup .exe");
+        assert_eq!(pick(InstallKind::WindowsSetup, "x86_64").as_deref(), Some("lasercraft_0.1.2_x64-setup.exe"));
+        assert_eq!(pick(InstallKind::WindowsPortable, "aarch64").as_deref(), Some("lasercraft-windows-arm64-portable.zip"));
+        assert_eq!(pick(InstallKind::MacApp, "aarch64").as_deref(), Some("LaserCraft-0.1.2-macos-universal.dmg"));
         assert_eq!(pick(InstallKind::AppImage, "x86_64"), None, "no AppImage in this release");
     }
 
@@ -395,51 +395,51 @@ mod tests {
     fn picks_files_with_the_standard_release_names() {
         // the names .github/scripts/release-names.sh gives release files from v0.1.3 on
         let names = [
-            "burncraft-0.1.3-freebsd-arm64.tar.gz",
-            "burncraft-0.1.3-freebsd-x86_64.tar.gz",
-            "burncraft-0.1.3-linux-arm64.deb",
-            "burncraft-0.1.3-linux-arm64.rpm",
-            "burncraft-0.1.3-linux-arm64.tar.gz",
-            "burncraft-0.1.3-linux-riscv64.tar.gz",
-            "burncraft-0.1.3-linux-x86_64.AppImage",
-            "burncraft-0.1.3-linux-x86_64.deb",
-            "burncraft-0.1.3-linux-x86_64.flatpak",
-            "burncraft-0.1.3-linux-x86_64.rpm",
-            "burncraft-0.1.3-linux-x86_64.tar.gz",
-            "burncraft-0.1.3-macos-universal.app.zip",
-            "burncraft-0.1.3-macos-universal.dmg",
-            "burncraft-0.1.3-web.zip",
-            "burncraft-0.1.3-windows-arm64-portable.zip",
-            "burncraft-0.1.3-windows-arm64-setup.exe",
-            "burncraft-0.1.3-windows-x86_64.msi",
-            "burncraft-0.1.3-windows-x86_64-portable.zip",
-            "burncraft-0.1.3-windows-x86_64-setup.exe",
+            "lasercraft-0.1.3-freebsd-arm64.tar.gz",
+            "lasercraft-0.1.3-freebsd-x86_64.tar.gz",
+            "lasercraft-0.1.3-linux-arm64.deb",
+            "lasercraft-0.1.3-linux-arm64.rpm",
+            "lasercraft-0.1.3-linux-arm64.tar.gz",
+            "lasercraft-0.1.3-linux-riscv64.tar.gz",
+            "lasercraft-0.1.3-linux-x86_64.AppImage",
+            "lasercraft-0.1.3-linux-x86_64.deb",
+            "lasercraft-0.1.3-linux-x86_64.flatpak",
+            "lasercraft-0.1.3-linux-x86_64.rpm",
+            "lasercraft-0.1.3-linux-x86_64.tar.gz",
+            "lasercraft-0.1.3-macos-universal.app.zip",
+            "lasercraft-0.1.3-macos-universal.dmg",
+            "lasercraft-0.1.3-web.zip",
+            "lasercraft-0.1.3-windows-arm64-portable.zip",
+            "lasercraft-0.1.3-windows-arm64-setup.exe",
+            "lasercraft-0.1.3-windows-x86_64.msi",
+            "lasercraft-0.1.3-windows-x86_64-portable.zip",
+            "lasercraft-0.1.3-windows-x86_64-setup.exe",
         ];
         let r = Release { tag: "v0.1.3".into(), page: String::new(), notes: String::new(), assets: names.iter().map(|n| Asset { name: n.to_string(), url: format!("https://x/{n}"), size: 1, digest: None }).collect() };
         let pick = |k, a| pick_asset(&r, k, a).map(|x| x.name.clone());
-        assert_eq!(pick(InstallKind::Rpm, "x86_64").as_deref(), Some("burncraft-0.1.3-linux-x86_64.rpm"));
-        assert_eq!(pick(InstallKind::Rpm, "aarch64").as_deref(), Some("burncraft-0.1.3-linux-arm64.rpm"));
-        assert_eq!(pick(InstallKind::Deb, "x86_64").as_deref(), Some("burncraft-0.1.3-linux-x86_64.deb"));
-        assert_eq!(pick(InstallKind::Deb, "aarch64").as_deref(), Some("burncraft-0.1.3-linux-arm64.deb"));
-        assert_eq!(pick(InstallKind::AppImage, "x86_64").as_deref(), Some("burncraft-0.1.3-linux-x86_64.AppImage"));
-        assert_eq!(pick(InstallKind::Flatpak, "x86_64").as_deref(), Some("burncraft-0.1.3-linux-x86_64.flatpak"));
+        assert_eq!(pick(InstallKind::Rpm, "x86_64").as_deref(), Some("lasercraft-0.1.3-linux-x86_64.rpm"));
+        assert_eq!(pick(InstallKind::Rpm, "aarch64").as_deref(), Some("lasercraft-0.1.3-linux-arm64.rpm"));
+        assert_eq!(pick(InstallKind::Deb, "x86_64").as_deref(), Some("lasercraft-0.1.3-linux-x86_64.deb"));
+        assert_eq!(pick(InstallKind::Deb, "aarch64").as_deref(), Some("lasercraft-0.1.3-linux-arm64.deb"));
+        assert_eq!(pick(InstallKind::AppImage, "x86_64").as_deref(), Some("lasercraft-0.1.3-linux-x86_64.AppImage"));
+        assert_eq!(pick(InstallKind::Flatpak, "x86_64").as_deref(), Some("lasercraft-0.1.3-linux-x86_64.flatpak"));
         assert_eq!(pick(InstallKind::Flatpak, "aarch64"), None);
-        assert_eq!(pick(InstallKind::LinuxTarball, "x86_64").as_deref(), Some("burncraft-0.1.3-linux-x86_64.tar.gz"));
-        assert_eq!(pick(InstallKind::LinuxTarball, "riscv64").as_deref(), Some("burncraft-0.1.3-linux-riscv64.tar.gz"));
-        assert_eq!(pick(InstallKind::FreeBsdTarball, "x86_64").as_deref(), Some("burncraft-0.1.3-freebsd-x86_64.tar.gz"));
-        assert_eq!(pick(InstallKind::FreeBsdTarball, "aarch64").as_deref(), Some("burncraft-0.1.3-freebsd-arm64.tar.gz"));
+        assert_eq!(pick(InstallKind::LinuxTarball, "x86_64").as_deref(), Some("lasercraft-0.1.3-linux-x86_64.tar.gz"));
+        assert_eq!(pick(InstallKind::LinuxTarball, "riscv64").as_deref(), Some("lasercraft-0.1.3-linux-riscv64.tar.gz"));
+        assert_eq!(pick(InstallKind::FreeBsdTarball, "x86_64").as_deref(), Some("lasercraft-0.1.3-freebsd-x86_64.tar.gz"));
+        assert_eq!(pick(InstallKind::FreeBsdTarball, "aarch64").as_deref(), Some("lasercraft-0.1.3-freebsd-arm64.tar.gz"));
         assert_eq!(pick(InstallKind::FreeBsdTarball, "riscv64"), None, "no FreeBSD riscv64 build");
-        assert_eq!(pick(InstallKind::WindowsMsi, "x86_64").as_deref(), Some("burncraft-0.1.3-windows-x86_64.msi"));
-        assert_eq!(pick(InstallKind::WindowsMsi, "aarch64").as_deref(), Some("burncraft-0.1.3-windows-arm64-setup.exe"), "no arm64 msi: the setup .exe");
-        assert_eq!(pick(InstallKind::WindowsSetup, "x86_64").as_deref(), Some("burncraft-0.1.3-windows-x86_64-setup.exe"));
-        assert_eq!(pick(InstallKind::WindowsPortable, "x86_64").as_deref(), Some("burncraft-0.1.3-windows-x86_64-portable.zip"));
-        assert_eq!(pick(InstallKind::WindowsPortable, "aarch64").as_deref(), Some("burncraft-0.1.3-windows-arm64-portable.zip"));
-        assert_eq!(pick(InstallKind::MacApp, "aarch64").as_deref(), Some("burncraft-0.1.3-macos-universal.dmg"));
+        assert_eq!(pick(InstallKind::WindowsMsi, "x86_64").as_deref(), Some("lasercraft-0.1.3-windows-x86_64.msi"));
+        assert_eq!(pick(InstallKind::WindowsMsi, "aarch64").as_deref(), Some("lasercraft-0.1.3-windows-arm64-setup.exe"), "no arm64 msi: the setup .exe");
+        assert_eq!(pick(InstallKind::WindowsSetup, "x86_64").as_deref(), Some("lasercraft-0.1.3-windows-x86_64-setup.exe"));
+        assert_eq!(pick(InstallKind::WindowsPortable, "x86_64").as_deref(), Some("lasercraft-0.1.3-windows-x86_64-portable.zip"));
+        assert_eq!(pick(InstallKind::WindowsPortable, "aarch64").as_deref(), Some("lasercraft-0.1.3-windows-arm64-portable.zip"));
+        assert_eq!(pick(InstallKind::MacApp, "aarch64").as_deref(), Some("lasercraft-0.1.3-macos-universal.dmg"));
     }
 
     #[test]
     fn downloads_keep_only_a_plain_file_name() {
-        assert_eq!(safe_file_name("burncraft-0.1.3-linux-x86_64.rpm").unwrap(), "burncraft-0.1.3-linux-x86_64.rpm");
+        assert_eq!(safe_file_name("lasercraft-0.1.3-linux-x86_64.rpm").unwrap(), "lasercraft-0.1.3-linux-x86_64.rpm");
         // folders in front are dropped, whichever slash they use
         assert_eq!(safe_file_name("../../evil.exe").unwrap(), "evil.exe");
         assert_eq!(safe_file_name("a/b.rpm").unwrap(), "b.rpm");
@@ -460,14 +460,14 @@ mod tests {
         assert_eq!(version("0.2"), Some((0, 2, 0)));
         assert_eq!(version("v0.3.1-beta"), Some((0, 3, 1)));
         assert_eq!(version("nonsense"), None);
-        let base = Clues { os: "linux", exe: "/usr/bin/burncraft", flatpak: false, appimage: false, dpkg_owns: false, rpm_system: true, uninstaller_beside: false };
+        let base = Clues { os: "linux", exe: "/usr/bin/lasercraft", flatpak: false, appimage: false, dpkg_owns: false, rpm_system: true, uninstaller_beside: false };
         assert_eq!(kind_from(&base), InstallKind::Rpm);
         assert_eq!(kind_from(&Clues { dpkg_owns: true, ..base }), InstallKind::Deb);
-        assert_eq!(kind_from(&Clues { flatpak: true, exe: "/app/bin/burncraft", ..base }), InstallKind::Flatpak);
-        assert_eq!(kind_from(&Clues { exe: "/home/me/apps/burncraft/burncraft", ..base }), InstallKind::LinuxTarball);
-        assert_eq!(kind_from(&Clues { os: "windows", exe: "C:\\Program Files\\BurnCraft\\burncraft.exe", ..base }), InstallKind::WindowsMsi);
-        assert_eq!(kind_from(&Clues { os: "windows", exe: "C:\\Program Files\\BurnCraft\\burncraft.exe", uninstaller_beside: true, ..base }), InstallKind::WindowsSetup);
-        assert_eq!(kind_from(&Clues { os: "windows", exe: "D:\\Tools\\BurnCraft\\BurnCraft.exe", ..base }), InstallKind::WindowsPortable);
+        assert_eq!(kind_from(&Clues { flatpak: true, exe: "/app/bin/lasercraft", ..base }), InstallKind::Flatpak);
+        assert_eq!(kind_from(&Clues { exe: "/home/me/apps/lasercraft/lasercraft", ..base }), InstallKind::LinuxTarball);
+        assert_eq!(kind_from(&Clues { os: "windows", exe: "C:\\Program Files\\LaserCraft\\lasercraft.exe", ..base }), InstallKind::WindowsMsi);
+        assert_eq!(kind_from(&Clues { os: "windows", exe: "C:\\Program Files\\LaserCraft\\lasercraft.exe", uninstaller_beside: true, ..base }), InstallKind::WindowsSetup);
+        assert_eq!(kind_from(&Clues { os: "windows", exe: "D:\\Tools\\LaserCraft\\LaserCraft.exe", ..base }), InstallKind::WindowsPortable);
         assert_eq!(kind_from(&Clues { os: "freebsd", ..base }), InstallKind::FreeBsdTarball);
         let v: Value = serde_json::json!({"tag_name": "v9.0.0", "html_url": "https://h", "body": "notes", "assets": [{"name": "a.rpm", "browser_download_url": "https://d/a.rpm", "size": 5, "digest": "sha256:ab"}]});
         let r = parse_release(&v).unwrap();

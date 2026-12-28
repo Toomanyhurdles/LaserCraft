@@ -6,7 +6,7 @@
 //! usable only when it lies wholly inside the sheet. Parts are placed one at a time at the lowest, then
 //! leftmost, free position (bottom-left fill), trying every allowed rotation and mirror. Placed parts are grown
 //! by the spacing, so no two outlines come closer than that. Several orders are tried within the time limit and
-//! the best layout is kept. Written for BurnCraft (GPL-3.0-or-later); no other nesting code was used.
+//! the best layout is kept. Written for LaserCraft (GPL-3.0-or-later); no other nesting code was used.
 
 use crate::geom::*;
 use crate::model::{Document, Shape};

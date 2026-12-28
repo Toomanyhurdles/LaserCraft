@@ -3,7 +3,7 @@
 //! The file layout follows the open-source reader in MeerK40t (`meerk40t/extra/ezd.py`, MIT license):
 //! a UTF-16 "EZCADUNI" header, a seek table, 256 pens, and a Huffman-compressed stream of objects (curves,
 //! rectangles, circles, ellipses, polygons, text, images, groups and hatches). EZCad2 measures in mm from the
-//! middle of the field with Y up; BurnCraft puts that middle in the middle of the work area.
+//! middle of the field with Y up; LaserCraft puts that middle in the middle of the work area.
 //!
 //! Exporting to .ezd isn't offered: the format is undocumented and EZCad2 is strict about what it opens.
 
@@ -295,7 +295,7 @@ fn object(r: &mut Reader) -> Result<Option<Obj>, String> {
             let a = r.items()?;
             let (line_space, angle, outlines, hatch_pen) = if a.len() >= 42 { (float(&a, 5), float(&a, 8), int(&a, 0) != 0, int(&a, 2)) } else { (0.1, 0.0, true, pen) };
             if r.peek_i32() == Some(15) {
-                bare_group(r)?; // the hatch lines EZCad made; BurnCraft makes its own fill
+                bare_group(r)?; // the hatch lines EZCad made; LaserCraft makes its own fill
             }
             Obj::Hatch { pen: hatch_pen, children: ch, line_space, angle, outlines }
         }
@@ -430,7 +430,7 @@ fn curve_path(contours: &[(u8, Vec<P2>)], closed: bool) -> PathData {
     pd
 }
 
-/// What an import produces: shapes (in BurnCraft bed coordinates), the pens used (pen → layer), and notes.
+/// What an import produces: shapes (in LaserCraft bed coordinates), the pens used (pen → layer), and notes.
 pub struct Import {
     pub shapes: Vec<Shape>,
     pub pens: Vec<(usize, Pen)>,
@@ -439,7 +439,7 @@ pub struct Import {
     pub notes: Vec<String>,
 }
 
-/// Pen number → BurnCraft color layer (pens 0–29 keep their number).
+/// Pen number → LaserCraft color layer (pens 0–29 keep their number).
 pub fn pen_layer(pen: i64) -> usize {
     (pen.max(0) as usize) % COLOR_LAYERS
 }
@@ -459,7 +459,7 @@ pub fn import(bytes: &[u8], bed_w: f64, bed_h: f64) -> Result<Import, String> {
         };
         match o {
             Obj::Curve { pen, contours, closed, label, position } => {
-                // EZCad's own hatch lines (pen 0, no name, at the origin) are left out; BurnCraft fills instead
+                // EZCad's own hatch lines (pen 0, no name, at the origin) are left out; LaserCraft fills instead
                 if *pen == 0 && label.is_empty() && *position == p2(0.0, 0.0) && fill.is_some() {
                     return;
                 }

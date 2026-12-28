@@ -1,13 +1,13 @@
-# Bug report form. BurnCraft is a hobby project: replies may be slow (see the README).
+# Bug report form. LaserCraft is a hobby project: replies may be slow (see the README).
 name: Bug report
-description: Something in BurnCraft doesn't work as expected
+description: Something in LaserCraft doesn't work as expected
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! BurnCraft is a hobby project, so replies and fixes may be slow.
-        If a laser did something unexpected, please stop using BurnCraft with it until the problem is understood.
+        Thanks for reporting! LaserCraft is a hobby project, so replies and fixes may be slow.
+        If a laser did something unexpected, please stop using LaserCraft with it until the problem is understood.
   - type: textarea
     id: what
     attributes:
@@ -28,7 +28,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: BurnCraft version
+      label: LaserCraft version
       placeholder: "0.1.0"
     validations:
       required: true

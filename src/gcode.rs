@@ -4,7 +4,7 @@ use crate::geom::*;
 use crate::imaging;
 use crate::model::*;
 
-/// The kind of controller in the laser. BurnCraft drives the same G-code family LightBurn supports
+/// The kind of controller in the laser. LaserCraft drives the same G-code family LightBurn supports
 /// (GRBL, GRBL-M3, GRBL-LPC, Smoothieware, Marlin, RepRap, LinuxCNC and custom G-code).
 /// DSP and galvo controllers (Ruida, Trocen, TopWisdom, EZCad, JCZ) speak their own binary protocols.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +40,7 @@ pub enum Family {
     Lihuiyu,
 }
 
-/// How far BurnCraft can drive a controller.
+/// How far LaserCraft can drive a controller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Support {
     /// Serial/USB streaming and saved G-code files.
@@ -254,7 +254,7 @@ impl Default for Device {
 
 /// LightBurn device profile (.lbdev): a JSON object whose "DeviceList" array holds one object per laser with
 /// "Name", "Type", "Width", "Height" (300 × 200 mm when missing), "MirrorX", "MirrorY", "HomeOnStartup",
-/// "Settings", "CutList"... Returns the devices BurnCraft can drive (G-code controllers), plus a note for each one it can't.
+/// "Settings", "CutList"... Returns the devices LaserCraft can drive (G-code controllers), plus a note for each one it can't.
 pub const LBDEV_DEFAULT_WIDTH: f64 = 300.0;
 pub const LBDEV_DEFAULT_HEIGHT: f64 = 200.0;
 
@@ -266,9 +266,9 @@ pub fn devices_from_lbdev(text: &str) -> Result<(Vec<Device>, Vec<String>), Stri
         let name = d.get("Name").and_then(|x| x.as_str()).unwrap_or("Laser").to_string();
         let kind = d.get("Type").and_then(|x| x.as_str()).unwrap_or("").to_string();
         let num = |k: &str, def: f64| d.get(k).and_then(|x| x.as_f64()).filter(|x| *x > 0.0).unwrap_or(def);
-        // BurnCraft speaks G-code (GRBL and friends); DSP / galvo controllers use their own protocols
+        // LaserCraft speaks G-code (GRBL and friends); DSP / galvo controllers use their own protocols
         if Controller::from_lightburn(&kind).support() == Support::NotYet {
-            notes.push(format!("{name} ({kind}) uses a controller BurnCraft can't drive yet; its size was still read."));
+            notes.push(format!("{name} ({kind}) uses a controller LaserCraft can't drive yet; its size was still read."));
         }
         let controller = Controller::from_lightburn(&kind);
         let mut dev = Device { name, width: num("Width", LBDEV_DEFAULT_WIDTH), height: num("Height", LBDEV_DEFAULT_HEIGHT), controller, s_max: controller.default_s_max(), baud: controller.default_baud(), dynamic_power: controller.has_dynamic(), ..Device::default() };
@@ -560,7 +560,7 @@ pub fn build_job(doc: &Document, dev: &Device, only: Option<&[usize]>) -> Job {
 /// Build the job, placed on the laser as `place` says (Start from).
 pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, place: &Placement) -> Job {
     let mut em = Emitter { dev, bed: place.bed, frequency: 0.0, pulse_width: None, tab_points: Vec::new(), out: String::new(), pos: place.start, moves: Vec::new(), cut_len: 0.0, travel_len: 0.0, secs: 0.0, cut_secs: 0.0, travel_secs: 0.0, last_f: -1.0, last_s: -1.0 };
-    em.out.push_str(&format!("; BurnCraft {} - GRBL G-code\n; Device: {} ({} x {} mm)\n", env!("CARGO_PKG_VERSION"), dev.name, dev.width, dev.height));
+    em.out.push_str(&format!("; LaserCraft {} - GRBL G-code\n; Device: {} ({} x {} mm)\n", env!("CARGO_PKG_VERSION"), dev.name, dev.width, dev.height));
     // Header: "G00 G17 G40 " (rapid, XY plane, no cutter compensation) + G21 (G20 in inches) + G54,
     // then G90 for absolute coordinates
     em.out.push_str(&format!("{HEADER_MODES}G21 {HEADER_WORK}\n{ABSOLUTE}\n"));
@@ -1078,7 +1078,7 @@ pub fn origin_name(o: [u8; 2]) -> &'static str {
     }
 }
 
-/// How a G-code laser counts. BurnCraft works in bed positions (front-left is 0, 0; Y goes to the rear),
+/// How a G-code laser counts. LaserCraft works in bed positions (front-left is 0, 0; Y goes to the rear),
 /// and only turns them into the laser's own numbers as G-code leaves for the laser or a file, and turns
 /// the laser's reported position back. `zero` is the bed point the laser calls (0, 0); a flipped axis counts
 /// the other way (from the right, or from the rear). The default changes nothing.

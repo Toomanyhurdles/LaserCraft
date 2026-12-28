@@ -1,0 +1,40 @@
+# Flatpak build: flatpak-builder --user --install build packaging/flatpak/org.lasercraft.LaserCraft.yml
+# The build downloads crates (build-args --share=network), which is fine locally and on GitHub Actions.
+# Flathub doesn't allow that: for Flathub, vendor the sources with flatpak-cargo-generator and drop build-args.
+app-id: org.lasercraft.LaserCraft
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: lasercraft
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --device=all          # USB / serial lasers
+  - --share=network       # optional AI outline services
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+  - --filesystem=xdg-pictures
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  build-args:
+    - --share=network
+  env:
+    CARGO_HOME: /run/build/lasercraft/cargo
+modules:
+  - name: lasercraft
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --locked
+      - install -Dm755 target/release/lasercraft /app/bin/lasercraft
+      - install -Dm644 packaging/linux/lasercraft.desktop /app/share/applications/org.lasercraft.LaserCraft.desktop
+      - install -Dm644 packaging/linux/org.lasercraft.LaserCraft.metainfo.xml /app/share/metainfo/org.lasercraft.LaserCraft.metainfo.xml
+      - install -Dm644 packaging/linux/org.lasercraft.LaserCraft.mime.xml /app/share/mime/packages/org.lasercraft.LaserCraft.xml
+      - install -Dm644 packaging/icons/lasercraft.svg /app/share/icons/hicolor/scalable/apps/org.lasercraft.LaserCraft.svg
+      - install -Dm644 packaging/icons/lasercraft-256.png /app/share/icons/hicolor/256x256/apps/org.lasercraft.LaserCraft.png
+    sources:
+      - type: dir
+        path: ../..

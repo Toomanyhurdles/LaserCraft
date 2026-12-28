@@ -356,7 +356,7 @@ mod tests {
         let mut doc = text_doc(1.0);
         apply(&mut doc, &[0], &Warp { kind: WarpKind::Wave, amount: -0.4, ..Default::default() });
         let look = doc.shapes[0].bbox();
-        // a LightBurn project: the bent outline for LightBurn, the warp for BurnCraft
+        // a LightBurn project: the bent outline for LightBurn, the warp for LaserCraft
         let l = crate::lbrn::load_str(&crate::lbrn::save_string(&doc, &[])).unwrap();
         let ShapeKind::Text { style, backup, .. } = &l.doc.shapes[0].kind else { panic!() };
         assert_eq!(style.warp.as_ref().map(|w| (w.kind, w.amount)), Some((WarpKind::Wave, -0.4)));

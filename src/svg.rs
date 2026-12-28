@@ -1,7 +1,7 @@
 //! SVG in and out: import and paste with `usvg` (sizes and units, viewBox, transforms, every shape kind,
 //! colors and embedded pictures), and copy as SVG text for other programs.
 //!
-//! SVG measures in pixels at 96 per inch and its Y runs down; BurnCraft uses mm with Y up. On the way in, the
+//! SVG measures in pixels at 96 per inch and its Y runs down; LaserCraft uses mm with Y up. On the way in, the
 //! page's top-left corner goes to the bed's top-left; on the way out, the given frame becomes the page.
 
 use crate::geom::*;
@@ -18,7 +18,7 @@ pub struct Imported {
     pub images: Vec<(BitmapData, f64, f64, Xform)>,
     /// Text that wasn't converted to outlines (it can't be read without fonts).
     pub skipped_text: usize,
-    /// Outlines that say which BurnCraft layer they belong on (a DXF layer named C00…C29, T1, T2).
+    /// Outlines that say which LaserCraft layer they belong on (a DXF layer named C00…C29, T1, T2).
     pub on_layers: Vec<(PathData, usize)>,
     /// Other things left out or assumed, to tell the user (one line each).
     pub notes: Vec<String>,
@@ -97,7 +97,7 @@ pub fn import(data: &[u8], page_top: f64) -> Result<Imported, String> {
     });
     out.paths = by_colour.into_iter().filter(|(_, pd)| !pd.prims.is_empty()).map(|(c, pd)| (pd, c)).collect();
     if out.paths.is_empty() && out.images.is_empty() {
-        return Err(if out.skipped_text > 0 { "This SVG only has text. Convert the text to paths (outlines) in your drawing program and save it again.".into() } else { "This SVG has no shapes BurnCraft can use.".into() });
+        return Err(if out.skipped_text > 0 { "This SVG only has text. Convert the text to paths (outlines) in your drawing program and save it again.".into() } else { "This SVG has no shapes LaserCraft can use.".into() });
     }
     Ok(out)
 }
@@ -173,7 +173,7 @@ fn append_segments(pd: &mut PathData, path: &usvg::tiny_skia_path::Path, map: &d
     }
 }
 
-/// The layer whose color is closest to `rgb` (BurnCraft's color layers).
+/// The layer whose color is closest to `rgb` (LaserCraft's color layers).
 pub fn nearest_layer(rgb: [u8; 3]) -> usize {
     let d = |a: [u8; 3]| (0..3).map(|k| (a[k] as i32 - rgb[k] as i32).pow(2)).sum::<i32>();
     (0..COLOR_LAYERS).min_by_key(|&l| d(layer_rgb(l))).unwrap_or(0)
@@ -300,7 +300,7 @@ fn path_d(pd: &PathData, map: &dyn Fn(P2) -> P2) -> String {
     d.trim_end().to_string()
 }
 
-/// The shapes from an SVG made by BurnCraft's own Copy (so a paste can use the exact shapes it remembers).
+/// The shapes from an SVG made by LaserCraft's own Copy (so a paste can use the exact shapes it remembers).
 pub fn is_ours(text: &str) -> bool {
     text.contains(crate::platform::CLIP_MARKER)
 }
@@ -382,7 +382,7 @@ mod tests {
         let mut png = Vec::new();
         image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 0, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
         // a real picture file on this computer, named by an SVG from elsewhere: it must not be read
-        let file = std::env::temp_dir().join(format!("burncraft-svg-href-{}.png", std::process::id()));
+        let file = std::env::temp_dir().join(format!("lasercraft-svg-href-{}.png", std::process::id()));
         std::fs::write(&file, &png).unwrap();
         let linked = format!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10mm" height="10mm" viewBox="0 0 10 10"><rect width="5" height="5" stroke="#000" fill="none"/><image href="{0}" width="4" height="4"/><image xlink:href="{0}" width="4" height="4"/></svg>"##,

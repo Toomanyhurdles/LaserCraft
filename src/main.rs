@@ -70,14 +70,14 @@ use shortcuts::Chord;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-const HELP: &str = "BurnCraft — laser design and control
+const HELP: &str = "LaserCraft — laser design and control
 
 Usage:
-  burncraft [project.lbrn2 | image.png]   open a project or image
-  burncraft --screenshot <file.png>       draw ~120 frames, save a picture of the window, exit
-  burncraft --mcp                         run as an MCP server on stdin/stdout (for AI assistants)
-  burncraft --vectorize <in.png> <out.svg> turn a color picture into an SVG (VTracer)
-  burncraft --help
+  lasercraft [project.lbrn2 | image.png]   open a project or image
+  lasercraft --screenshot <file.png>       draw ~120 frames, save a picture of the window, exit
+  lasercraft --mcp                         run as an MCP server on stdin/stdout (for AI assistants)
+  lasercraft --vectorize <in.png> <out.svg> turn a color picture into an SVG (VTracer)
+  lasercraft --help
 ";
 
 struct Root {
@@ -87,9 +87,9 @@ struct Root {
     open_on_start: Option<PathBuf>,
 }
 
-/// The screenshot window switch (BURNCRAFT_WIN) is `name`.
+/// The screenshot window switch (LASERCRAFT_WIN) is `name`.
 fn t_is(_app: &App, name: &str) -> bool {
-    std::env::var("BURNCRAFT_WIN").is_ok_and(|v| v == name)
+    std::env::var("LASERCRAFT_WIN").is_ok_and(|v| v == name)
 }
 
 impl Root {
@@ -99,8 +99,8 @@ impl Root {
             app.screenshot = Some(Screenshot { path, frame: 0, requested: false, result: Arc::new(Mutex::new(None)) });
             app.doc = app::demo_document(&app.settings.device);
             app.sel = vec![1];
-            // BURNCRAFT_TAB=sketch (etc.) shows another ribbon tab in the screenshot
-            let tab = std::env::var("BURNCRAFT_TAB").unwrap_or_default().to_ascii_lowercase();
+            // LASERCRAFT_TAB=sketch (etc.) shows another ribbon tab in the screenshot
+            let tab = std::env::var("LASERCRAFT_TAB").unwrap_or_default().to_ascii_lowercase();
             app.ribbon_tab = app::RibbonTab::ALL.into_iter().find(|t| t.label().to_ascii_lowercase() == tab).unwrap_or(app::RibbonTab::Home);
             app.settings.theme = settings::Theme::Dark;
             app.settings.ui_scale = 1.0;
@@ -108,10 +108,10 @@ impl Root {
             app.settings.filled_view = true;
             app.side_tab = app::SideTab::Layers;
             app.current_layer = 1;
-            // BURNCRAFT_TOUR=<step> shows that tour step, BURNCRAFT_HELP=<topic> the Help window
-            app.tour = std::env::var("BURNCRAFT_TOUR").ok().and_then(|v| v.parse().ok());
-            // BURNCRAFT_TOOL=wand (lasso, line, rect, text, nodes…) shows that tool's options bar
-            if let Ok(t) = std::env::var("BURNCRAFT_TOOL") {
+            // LASERCRAFT_TOUR=<step> shows that tour step, LASERCRAFT_HELP=<topic> the Help window
+            app.tour = std::env::var("LASERCRAFT_TOUR").ok().and_then(|v| v.parse().ok());
+            // LASERCRAFT_TOOL=wand (lasso, line, rect, text, nodes…) shows that tool's options bar
+            if let Ok(t) = std::env::var("LASERCRAFT_TOOL") {
                 let tool = match t.as_str() {
                     "wand" => Some(app::Tool::Wand),
                     "lasso" => Some(app::Tool::Lasso),
@@ -130,24 +130,24 @@ impl Root {
                     app.tool = tool;
                 }
             }
-            // BURNCRAFT_SCALE=1.25 shows the interface at that size
-            if let Some(s) = std::env::var("BURNCRAFT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
+            // LASERCRAFT_SCALE=1.25 shows the interface at that size
+            if let Some(s) = std::env::var("LASERCRAFT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
                 app.settings.ui_scale = s;
             }
-            // BURNCRAFT_UNITS=in shows the screenshot in inches
-            if std::env::var("BURNCRAFT_UNITS").is_ok_and(|v| v == "in") {
+            // LASERCRAFT_UNITS=in shows the screenshot in inches
+            if std::env::var("LASERCRAFT_UNITS").is_ok_and(|v| v == "in") {
                 app.settings.units = settings::Units::Inch;
             }
-            // BURNCRAFT_UNITS=mm: millimeters, whatever this computer's settings say
-            if std::env::var("BURNCRAFT_UNITS").is_ok_and(|v| v == "mm") {
+            // LASERCRAFT_UNITS=mm: millimeters, whatever this computer's settings say
+            if std::env::var("LASERCRAFT_UNITS").is_ok_and(|v| v == "mm") {
                 app.settings.units = settings::Units::Mm;
             }
-            // BURNCRAFT_ORIGIN=2,2 shows the laser's zero in another corner (2,2 rear right, 1,1 center)
-            if let Some(o) = std::env::var("BURNCRAFT_ORIGIN").ok().and_then(|v| v.split_once(',').and_then(|(x, y)| Some([x.trim().parse().ok()?, y.trim().parse().ok()?]))) {
+            // LASERCRAFT_ORIGIN=2,2 shows the laser's zero in another corner (2,2 rear right, 1,1 center)
+            if let Some(o) = std::env::var("LASERCRAFT_ORIGIN").ok().and_then(|v| v.split_once(',').and_then(|(x, y)| Some([x.trim().parse().ok()?, y.trim().parse().ok()?]))) {
                 app.settings.device.origin = gcode::valid_origin(o);
             }
-            // BURNCRAFT_WIN=vartext / camera opens that window in the screenshot
-            match std::env::var("BURNCRAFT_WIN").unwrap_or_default().as_str() {
+            // LASERCRAFT_WIN=vartext / camera opens that window in the screenshot
+            match std::env::var("LASERCRAFT_WIN").unwrap_or_default().as_str() {
                 "vartext" => {
                     app.win_vartext = true;
                     app.doc.vartext.load("names.csv", "Name,Town\nAda Lovelace,London\nGrace Hopper,New York\nAlan Turing,Wilmslow\n");
@@ -250,20 +250,20 @@ impl Root {
                 }
                 _ => {}
             }
-            // BURNCRAFT_IMPORT=<file> shows an empty project with that file imported (SVG, pictures…)
-            if let Ok(p) = std::env::var("BURNCRAFT_IMPORT") {
+            // LASERCRAFT_IMPORT=<file> shows an empty project with that file imported (SVG, pictures…)
+            if let Ok(p) = std::env::var("LASERCRAFT_IMPORT") {
                 if let Ok(bytes) = std::fs::read(&p) {
                     app.doc.shapes.clear();
                     app.sel.clear();
                     app.import_bytes(&p, bytes, 0.0);
                 }
             }
-            if let Some(t) = std::env::var("BURNCRAFT_HELP").ok().and_then(|v| v.parse().ok()) {
+            if let Some(t) = std::env::var("LASERCRAFT_HELP").ok().and_then(|v| v.parse().ok()) {
                 app.win_help = true;
                 app.help_topic = t;
             }
         } else if !app.settings.tour_done {
-            // the first time BurnCraft runs, show the Welcome Tour
+            // the first time LaserCraft runs, show the Welcome Tour
             app.tour = Some(0);
         }
         if app.screenshot.is_none() {
@@ -298,7 +298,7 @@ impl Root {
             }
             // egui turns Ctrl+C / Ctrl+X / Ctrl+V into clipboard events on most desktops (often without a key
             // event), so treat those as the Copy / Cut / Paste commands when no text field has the keyboard
-            // pasted SVG text that BurnCraft didn't copy (the browser hands it over this way): import it
+            // pasted SVG text that LaserCraft didn't copy (the browser hands it over this way): import it
             if let Event::Paste(t) = &e {
                 if !typing && !app.win_search && app.capture_for.is_none() && app::is_svg_text(t) && !svg::is_ours(t) {
                     let now = ctx.input(|i| i.time);
@@ -478,7 +478,7 @@ impl eframe::App for Root {
             self.app.ports = laser::Laser::ports();
             #[cfg(target_arch = "wasm32")]
             laser_web::set_context(&ctx);
-            // ask GitHub for a newer version (Settings → About BurnCraft can switch this off)
+            // ask GitHub for a newer version (Settings → About LaserCraft can switch this off)
             #[cfg(not(target_arch = "wasm32"))]
             if self.app.settings.check_updates && self.app.screenshot.is_none() {
                 update::net::check(self.app.update.clone());
@@ -677,7 +677,7 @@ impl eframe::App for Root {
                 update::State::Available { release, .. } if !app.update_announced => {
                     app.update_announced = true;
                     let now = ctx.input(|i| i.time);
-                    app.toast(format!("BurnCraft {} is available: Settings → About BurnCraft", release.tag.trim_start_matches('v')), now);
+                    app.toast(format!("LaserCraft {} is available: Settings → About LaserCraft", release.tag.trim_start_matches('v')), now);
                 }
                 update::State::Checking | update::State::Downloading { .. } => ctx.request_repaint_after(std::time::Duration::from_millis(250)),
                 _ => {}
@@ -705,7 +705,7 @@ impl eframe::App for Root {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         // text copied or cut in a text box: egui's own clipboard isn't built in (see clipboard_shortcuts in
-        // main), so put it on the system clipboard ourselves, or it would never leave BurnCraft
+        // main), so put it on the system clipboard ourselves, or it would never leave LaserCraft
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(t) = ctx.output(|o| o.commands.iter().rev().find_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None })) {
             platform::clipboard_set_text(&t);
@@ -713,7 +713,7 @@ impl eframe::App for Root {
         // ask before closing with unsaved work
         if ctx.input(|i| i.viewport().close_requested()) && app.any_dirty() && app.screenshot.is_none() && !app.pending_quit {
             let ok = matches!(
-                crate::platform::MessageDialog::new().set_title("Quit BurnCraft?").set_description("You have unsaved changes. Quit anyway?").set_buttons(crate::platform::MessageButtons::YesNo).show(),
+                crate::platform::MessageDialog::new().set_title("Quit LaserCraft?").set_description("You have unsaved changes. Quit anyway?").set_buttons(crate::platform::MessageButtons::YesNo).show(),
                 crate::platform::MessageDialogResult::Yes
             );
             if ok {
@@ -751,7 +751,7 @@ fn main() -> eframe::Result {
                     Err(e) => eprintln!("could not vectorize: {e}"),
                 }
             }
-            _ => eprintln!("usage: burncraft --vectorize <in.png> <out.svg>"),
+            _ => eprintln!("usage: lasercraft --vectorize <in.png> <out.svg>"),
         }
         return Ok(());
     }
@@ -767,13 +767,13 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions {
         viewport: {
-            // BURNCRAFT_SIZE=1366x768 sets the window size (for checking small screens in screenshots)
-            let size = std::env::var("BURNCRAFT_SIZE").ok().and_then(|v| {
+            // LASERCRAFT_SIZE=1366x768 sets the window size (for checking small screens in screenshots)
+            let size = std::env::var("LASERCRAFT_SIZE").ok().and_then(|v| {
                 let (w, h) = v.split_once('x')?;
                 Some([w.parse::<f32>().ok()?, h.parse::<f32>().ok()?])
             });
-            let vb = egui::ViewportBuilder::default().with_inner_size(size.unwrap_or([1440.0, 900.0])).with_min_inner_size([360.0, 480.0]).with_title("BurnCraft").with_app_id("org.burncraft.BurnCraft");
-            // BurnCraft's own title row (window buttons on the tab row) unless the system one is chosen. On macOS the
+            let vb = egui::ViewportBuilder::default().with_inner_size(size.unwrap_or([1440.0, 900.0])).with_min_inner_size([360.0, 480.0]).with_title("LaserCraft").with_app_id("org.lasercraft.LaserCraft");
+            // LaserCraft's own title row (window buttons on the tab row) unless the system one is chosen. On macOS the
             // title bar turns see-through and the content runs under it, keeping the usual window buttons.
             let own_bar = !settings::Settings::load().system_title_bar;
             let vb = if !own_bar {
@@ -788,22 +788,22 @@ fn main() -> eframe::Result {
                 None => vb,
             }
         },
-        // BurnCraft handles Ctrl+C / X / V itself (see raw_input_hook): egui's own handling sends nothing when
+        // LaserCraft handles Ctrl+C / X / V itself (see raw_input_hook): egui's own handling sends nothing when
         // its clipboard reader sees the clipboard as empty (common on Wayland), so pasting shapes did nothing
         clipboard_shortcuts: false,
         ..Default::default()
     };
-    eframe::run_native("BurnCraft", options, Box::new(move |_cc| Ok(Box::new(Root::new(screenshot, open)))))
+    eframe::run_native("LaserCraft", options, Box::new(move |_cc| Ok(Box::new(Root::new(screenshot, open)))))
 }
 
-/// Browser / PWA entry point: draws into the `<canvas id="burncraft">` of web/index.html.
+/// Browser / PWA entry point: draws into the `<canvas id="lasercraft">` of web/index.html.
 #[cfg(target_arch = "wasm32")]
 fn main() {
     use eframe::wasm_bindgen::JsCast;
     let web_options = eframe::WebOptions::default();
     wasm_bindgen_futures::spawn_local(async {
         let document = web_sys::window().and_then(|w| w.document()).expect("no document");
-        let canvas = document.get_element_by_id("burncraft").expect("no canvas with id burncraft").dyn_into::<web_sys::HtmlCanvasElement>().expect("not a canvas");
+        let canvas = document.get_element_by_id("lasercraft").expect("no canvas with id lasercraft").dyn_into::<web_sys::HtmlCanvasElement>().expect("not a canvas");
         let _ = eframe::WebRunner::new().start(canvas, web_options, Box::new(|_cc| Ok(Box::new(Root::new(None, None))))).await;
     });
 }

@@ -4,10 +4,10 @@
 //! Ported from K40 Whisperer by Scorch (www.scorchworks.com), version 0.68:
 //! - `egv.py` (EGV encoding) and `nano_library.py` (USB packets), GNU GPL v2 or later;
 //! - `LaserSpeed.py` (speed codes), MIT license.
-//! BurnCraft is GPL-3.0-or-later, which both licenses allow.
+//! LaserCraft is GPL-3.0-or-later, which both licenses allow.
 //!
 //! The board steps at 1000 per inch ("mils"). Its home is the back-left corner; a job starts and ends with the
-//! head where it was, and BurnCraft keeps the head at home between jobs. Laser power is set with the knob on
+//! head where it was, and LaserCraft keeps the head at home between jobs. Laser power is set with the knob on
 //! the machine: the board only switches the laser on and off.
 
 use crate::gcode::{Device, Job};
@@ -322,7 +322,7 @@ pub fn block(start: (i64, i64), first: (i64, i64), segments: &[((i64, i64), bool
     e.out
 }
 
-/// mm (BurnCraft bed, Y up from the front) → mils.
+/// mm (LaserCraft bed, Y up from the front) → mils.
 pub fn mils(p: P2) -> (i64, i64) {
     ((p.x / 25.4 * 1000.0).round() as i64, (p.y / 25.4 * 1000.0).round() as i64)
 }
@@ -404,7 +404,7 @@ pub fn frame_egv(b: BBox, dev: &Device) -> Vec<u8> {
 
 /// An .egv file (the format K40 Whisperer and LaserDRW save).
 pub fn egv_file(data: &[u8]) -> Vec<u8> {
-    let mut out = b"Document type : LHYMICRO-GL file\nCreator-Software: BurnCraft\n\n%0%0%0%0%".to_vec();
+    let mut out = b"Document type : LHYMICRO-GL file\nCreator-Software: LaserCraft\n\n%0%0%0%0%".to_vec();
     out.extend_from_slice(data);
     out
 }

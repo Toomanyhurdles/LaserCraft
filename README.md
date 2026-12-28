@@ -1,35 +1,34 @@
-# BurnCraft
+# LaserCraft
 
-<img src="packaging/icons/burncraft-128.png" alt="BurnCraft icon" width="96" align="right">
+<img src="packaging/icons/lasercraft-128.png" alt="LaserCraft icon" width="96" align="right">
 
 **Laser / Engraver Software for Everyone - Written in Rust.**
 
 An open-source laser design and control app: a laser workflow with Photoshop-style image tools and Onshape-style
 CAD sketching, that opens LightBurn projects. Runs on Linux, Windows, macOS and in the browser.
 
-**🌐 Website: [getburncraft.github.io](https://getburncraft.github.io/)** · [Download](https://github.com/amruthwo/BurnCraft/releases/latest) · [Try it in your browser](https://amruthwo.github.io/BurnCraft/)
+**[Download](https://github.com/Toomanyhurdles/LaserCraft/releases/latest)** · [Try it in your browser](https://toomanyhurdles.github.io/LaserCraft/)
 
-![BurnCraft's main window: the tabbed ribbon, the shapes list, a design on the laser bed, and layer settings](docs/screenshot.png)
+> LaserCraft is a renamed fork of [BurnCraft](https://github.com/amruthwo/BurnCraft) by amruthwo, forked in December 2026.
+
+![LaserCraft's main window: the tabbed ribbon, the shapes list, a design on the laser bed, and layer settings](docs/screenshot.png)
 
 > [!WARNING]
-> **BurnCraft is rough around the edges.** It's a hobby project for tinkerers, and you should expect bugs.
+> **LaserCraft is rough around the edges.** It's a hobby project for tinkerers, and you should expect bugs.
 > If you need stable, mature software for your laser, and can afford it, I recommend
 > [LightBurn](https://lightburnsoftware.com/). It's excellent.
 
 ## About this project
 
-I'm not a software developer. BurnCraft was built mostly by AI (Claude, through
-[Craft Anything](https://github.com/storytold/craft-anything)), with me testing it and steering. It's inspired by
-the ArtCraft apps (PhotoCraft, WordCraft and others).
+LaserCraft is a fork of [BurnCraft](https://github.com/amruthwo/BurnCraft), which amruthwo built mostly with AI
+(Claude, through [Craft Anything](https://github.com/storytold/craft-anything)), inspired by the ArtCraft apps
+(PhotoCraft, WordCraft and others). Projects and material files made with BurnCraft still open here.
 
-I don't plan to spend a lot of time on this project. Bug reports are welcome, but replies and fixes may be slow or
-may never come. If BurnCraft is close to what you need, fork it and make it your own. Using
-[Craft Anything](https://github.com/storytold/craft-anything) to refine it for your own machine and workflow is a
-good way to do that.
+This is a hobby project: bug reports are welcome, but replies and fixes may be slow or may never come.
 
 ## Laser safety
 
-BurnCraft controls real hardware that can start fires and cause permanent eye damage. It is provided **with no
+LaserCraft controls real hardware that can start fires and cause permanent eye damage. It is provided **with no
 warranty** (see [LICENSE](LICENSE)). Never leave a running laser unattended. Wear the right eye protection for your
 laser's wavelength, keep a fire extinguisher nearby, and know where your emergency stop is. Check every new job
 with **Preview** and **Frame** at low power before burning it for real.
@@ -68,7 +67,7 @@ with **Preview** and **Frame** at low power before burning it for real.
   magic wand and (magnetic) lasso selections that become outlines.
 * Optional AI outlines with the tool of your choice: Claude, any OpenAI-compatible service (OpenAI, Ollama,
   LM Studio…), or any MCP server. Images are only sent to the service you pick, and only when you use the
-  feature. BurnCraft is also an MCP server: `burncraft --mcp`.
+  feature. LaserCraft is also an MCP server: `lasercraft --mcp`.
 * Lasers: GRBL and other G-code controllers over USB/serial: connect, jog, home, frame, start/pause/stop,
   console, estimated/elapsed/remaining time. Animated job preview with play and speed controls; G-code export.
   K40 lasers with the M2 Nano board over USB (home, frame, start, stop, `.egv` files; not yet tested on every
@@ -87,11 +86,11 @@ with **Preview** and **Frame** at low power before burning it for real.
   anchor), kerf offset, overscan on fills and images, and tabs on cuts (per layer, or clicked on by hand).
 * Variable text from `.csv` / `.txt` rows, serial numbers and the date, moving to the next row after each job.
 * Camera overlay: a USB camera (Linux), a network camera's snapshot address or a photo, lined up with four points.
-  The network camera address you type is the only place BurnCraft fetches pictures from.
+  The network camera address you type is the only place LaserCraft fetches pictures from.
 * Imports EZCad2 projects (`.ezd`): shapes, text, pictures, hatches, and pens as layers.
 * Rotary attachments (roller or chuck, as the Y axis or an A axis; new, not yet tested on real rotaries).
 * Update checker: Settings → About shows the version and can download the matching new release (same package
-  type and processor), checked against GitHub's checksum. At start BurnCraft asks GitHub for its latest release;
+  type and processor), checked against GitHub's checksum. At start LaserCraft asks GitHub for its latest release;
   this can be switched off, and nothing about you is sent.
 * Autosave: copies of unsaved projects in the app's own data folder, offered back after a crash (Recover /
   Discard). Your own files are only written when you save.
@@ -99,7 +98,7 @@ with **Preview** and **Frame** at low power before burning it for real.
 
 ## Download
 
-Get the latest version from [Releases](https://github.com/amruthwo/BurnCraft/releases):
+Get the latest version from [Releases](https://github.com/Toomanyhurdles/LaserCraft/releases):
 
 | Platform | x86_64 | arm64 | riscv64 | Formats |
 |---|---|---|---|---|
@@ -112,7 +111,7 @@ Get the latest version from [Releases](https://github.com/amruthwo/BurnCraft/rel
 FreeBSD arm64 is built on an emulated machine, so it's added to each release a few hours after the other files.
 FreeBSD riscv64 and AppImages aren't available yet.
 
-**Try it in your browser:** <https://amruthwo.github.io/BurnCraft/>. You can open projects and pictures (or drop
+**Try it in your browser:** <https://toomanyhurdles.github.io/LaserCraft/>. You can open projects and pictures (or drop
 them on the page), and saving or exporting downloads the file. Settings are kept in the browser. In Chrome or Edge
 a GRBL laser can be connected over Web Serial (Laser panel → Choose port); it can't use USB lasers (K40, galvo), a
 camera or make AI outlines, so use the desktop app for those.
@@ -132,25 +131,26 @@ cargo build --release
 
 Every platform is built by `.github/workflows/release.yml` when a `v*` tag is pushed. Locally:
 `cargo packager --release` (installers), `cargo generate-rpm` (.rpm),
-`flatpak-builder build packaging/flatpak/org.burncraft.BurnCraft.yml` (Flatpak), `trunk build --release web/index.html` (web).
+`flatpak-builder build packaging/flatpak/org.lasercraft.LaserCraft.yml` (Flatpak), `trunk build --release web/index.html` (web).
 
 ## Command line
 
 ```
-burncraft [project.lbrn2 | image.png]
-burncraft --mcp
-burncraft --vectorize picture.png picture.svg
-burncraft --screenshot out.png
+lasercraft [project.lbrn2 | image.png]
+lasercraft --mcp
+lasercraft --vectorize picture.png picture.svg
+lasercraft --screenshot out.png
 ```
 
 ## License
 
-BurnCraft is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+LaserCraft is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
 License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any
 later version. See [LICENSE](LICENSE).
 
 ## Credits
 
+- LaserCraft is based on [BurnCraft](https://github.com/amruthwo/BurnCraft) by amruthwo (GNU GPL v3 or later).
 - K40 / M2 Nano support is ported from [K40 Whisperer](https://www.scorchworks.com/K40whisperer/k40whisperer.html)
   by Scorch (GNU GPL v2 or later; its speed-code library is MIT licensed).
 - Galvo (JCZ / LMC board) support and the EZCad2 file layout follow the open-source
@@ -165,6 +165,6 @@ later version. See [LICENSE](LICENSE).
 
 ## Not affiliated
 
-BurnCraft is an independent project. It is not affiliated with, endorsed by or sponsored by LightBurn Software,
+LaserCraft is an independent project. It is not affiliated with, endorsed by or sponsored by LightBurn Software,
 ArtCraft, Craft Anything, or their authors. "LightBurn" is a trademark of its owner and is used here only to
-describe file compatibility. Other names are used only to say what inspired BurnCraft and how it was made.
+describe file compatibility. Other names are used only to say what inspired LaserCraft and how it was made.

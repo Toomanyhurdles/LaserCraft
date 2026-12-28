@@ -196,7 +196,7 @@ pub fn nearest_aci(rgb: [u8; 3]) -> u16 {
     (1..=255u16).min_by_key(|&i| d(aci_rgb(i))).unwrap_or(7)
 }
 
-/// A BurnCraft layer named in another program (C00…C29, T1, T2), so layers come back as they were.
+/// A LaserCraft layer named in another program (C00…C29, T1, T2), so layers come back as they were.
 pub fn layer_from_name(name: &str) -> Option<usize> {
     let n = name.trim();
     match n {

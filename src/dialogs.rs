@@ -137,7 +137,7 @@ fn recover(ctx: &Context, app: &mut App) {
     let mut act: Option<(usize, bool)> = None; // (which, recover?)
     let mut all: Option<bool> = None;
     egui::Window::new("Recover unsaved work").open(&mut open).collapsible(false).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(480.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
-        ui.label("BurnCraft didn't close normally last time. These projects had unsaved changes:");
+        ui.label("LaserCraft didn't close normally last time. These projects had unsaved changes:");
         ui.add_space(6.0);
         egui::Grid::new("recover").num_columns(3).spacing(vec2(12.0, 8.0)).striped(true).show(ui, |ui| {
             for (k, f) in app.autosave.found.iter().enumerate() {
@@ -216,7 +216,7 @@ fn shortcuts(ctx: &Context, app: &mut App) {
             if ui.button("Export…").clicked() {
                 // a save dialog on desktop, a download in the browser
                 let json = serde_json::to_string_pretty(&app.settings.keymap.to_json()).unwrap();
-                match app.save_file("Shortcuts", &["json"], "burncraft-shortcuts.json", json.as_bytes()) {
+                match app.save_file("Shortcuts", &["json"], "lasercraft-shortcuts.json", json.as_bytes()) {
                     Ok(_) => app.toast("Shortcuts exported", now),
                     Err(Some(e)) => app.error(format!("Could not export shortcuts: {e}"), now),
                     Err(None) => {}
@@ -317,7 +317,7 @@ fn settings(ctx: &Context, app: &mut App) {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Getting started").strong());
             replay = ui.button("Replay Welcome Tour").on_hover_text("Walk through the window again, step by step").clicked();
-            if ui.button("Help…").on_hover_text("How to use BurnCraft (F1)").clicked() {
+            if ui.button("Help…").on_hover_text("How to use LaserCraft (F1)").clicked() {
                 app.win_help = true;
             }
         });
@@ -344,7 +344,7 @@ fn settings(ctx: &Context, app: &mut App) {
             save |= ui.checkbox(&mut app.settings.ribbon_labels, "Show text under icons").changed();
             ui.end_row();
             ui.label("Title bar");
-            if ui.checkbox(&mut app.settings.system_title_bar, "Use the system title bar").on_hover_text("Off: the window buttons sit on BurnCraft's tab row, saving space. On: the usual title bar (if the window misbehaves without it).").changed() {
+            if ui.checkbox(&mut app.settings.system_title_bar, "Use the system title bar").on_hover_text("Off: the window buttons sit on LaserCraft's tab row, saving space. On: the usual title bar (if the window misbehaves without it).").changed() {
                 save = true;
                 if !cfg!(target_os = "macos") {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(app.settings.system_title_bar));
@@ -365,7 +365,7 @@ fn settings(ctx: &Context, app: &mut App) {
             ui.end_row();
             ui.label("Autosave");
             ui.horizontal(|ui| {
-                save |= ui.checkbox(&mut app.settings.autosave, "Keep copies of unsaved work").on_hover_text("If BurnCraft or the computer stops unexpectedly, you're offered your unsaved projects back at the next start. Copies are kept in BurnCraft's own data folder (the browser's storage on the web), never next to your files.").changed();
+                save |= ui.checkbox(&mut app.settings.autosave, "Keep copies of unsaved work").on_hover_text("If LaserCraft or the computer stops unexpectedly, you're offered your unsaved projects back at the next start. Copies are kept in LaserCraft's own data folder (the browser's storage on the web), never next to your files.").changed();
                 save |= ui.add_enabled(app.settings.autosave, crate::settings::num(&mut app.settings.autosave_minutes).range(0.5..=60.0).speed(0.1).prefix("at least every ").suffix(" min")).on_hover_text("A copy is also made a few seconds after you stop editing").changed();
             });
             ui.end_row();
@@ -804,9 +804,9 @@ pub fn ai_settings_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
         }
     });
     if app.settings.ai.provider != AiProvider::Mcp && !app.settings.ai.api_key.is_empty() {
-        ui.label(RichText::new("The key is saved in your BurnCraft settings file on this computer.").size(10.5));
+        ui.label(RichText::new("The key is saved in your LaserCraft settings file on this computer.").size(10.5));
     }
-    ui.label(RichText::new("BurnCraft is also an MCP server: run “burncraft --mcp” so an assistant can trace images and add outlines to projects.").size(10.5));
+    ui.label(RichText::new("LaserCraft is also an MCP server: run “lasercraft --mcp” so an assistant can trace images and add outlines to projects.").size(10.5));
     changed
 }
 
@@ -1603,7 +1603,7 @@ fn about_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
     use crate::update::{self, State};
     let mut save = false;
     let kind = update::detect();
-    ui.label(RichText::new("About BurnCraft").strong());
+    ui.label(RichText::new("About LaserCraft").strong());
     ui.label(format!("Version {} · {} · {} {}", update::CURRENT, kind.label(), std::env::consts::OS, std::env::consts::ARCH));
     #[cfg(target_arch = "wasm32")]
     {
@@ -1618,7 +1618,7 @@ fn about_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
             if ui.add_enabled(!busy, egui::Button::new("Check for updates")).on_hover_text("Ask GitHub whether there's a newer version").clicked() {
                 update::net::check(app.update.clone());
             }
-            save |= ui.checkbox(&mut app.settings.check_updates, "Check when BurnCraft starts").on_hover_text("Only BurnCraft's release list on GitHub is asked; nothing about you is sent").changed();
+            save |= ui.checkbox(&mut app.settings.check_updates, "Check when LaserCraft starts").on_hover_text("Only LaserCraft's release list on GitHub is asked; nothing about you is sent").changed();
         });
         let now = ui.input(|i| i.time);
         match st {
@@ -1630,7 +1630,7 @@ fn about_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
                 ui.label(format!("You have the newest version ({}).", tag.trim_start_matches('v')));
             }
             State::Available { release, asset } => {
-                ui.label(RichText::new(format!("BurnCraft {} is available.", release.tag.trim_start_matches('v'))).color(ACCENT).strong());
+                ui.label(RichText::new(format!("LaserCraft {} is available.", release.tag.trim_start_matches('v'))).color(ACCENT).strong());
                 ui.horizontal_wrapped(|ui| {
                     match &asset {
                         Some(a) => {
@@ -1656,7 +1656,7 @@ fn about_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
             State::Downloaded(path) => {
                 ui.label(format!("Saved to {}", path.display()));
                 ui.horizontal(|ui| {
-                    if kind.installs() && ui.button("Install").on_hover_text("Opens it with your system's installer; close BurnCraft when asked").clicked() {
+                    if kind.installs() && ui.button("Install").on_hover_text("Opens it with your system's installer; close LaserCraft when asked").clicked() {
                         if let Err(e) = update::net::open(&path.to_string_lossy()) {
                             app.error(format!("Couldn't open the installer: {e}"), now);
                         }
@@ -1667,7 +1667,7 @@ fn about_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
                     }
                 });
                 if !kind.installs() {
-                    ui.label(RichText::new("Unpack it in place of this copy (close BurnCraft first). Your settings are kept.").size(11.0).weak());
+                    ui.label(RichText::new("Unpack it in place of this copy (close LaserCraft first). Your settings are kept.").size(11.0).weak());
                 }
             }
             State::Failed(e) => {

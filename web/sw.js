@@ -1,7 +1,7 @@
-// Offline cache so BurnCraft can be installed as a PWA and opened without a connection.
+// Offline cache so LaserCraft can be installed as a PWA and opened without a connection.
 // The page itself comes from the network first, so new versions arrive (each build gives its .wasm/.js new
 // names); the cached copy is only used offline. Everything else comes from the cache when it's there.
-const CACHE = "burncraft-v2";
+const CACHE = "lasercraft-v2";
 self.addEventListener("install", (e) => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./index.html", "./manifest.webmanifest", "./favicon.png", "./icons/icon-192.png", "./icons/icon-512.png"])));
