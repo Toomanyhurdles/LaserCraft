@@ -383,11 +383,23 @@ esac
         let me = next_to(laser, &taken);
         let _ = nmcli(&["connection", "delete", "id", CABLE]);
         nmcli(&["connection", "add", "type", "ethernet", "con-name", CABLE, "ifname", socket, "autoconnect", "no", "ipv4.method", "manual", "ipv4.addresses", &format!("{me}/32"), "ipv4.routes", &format!("{laser}/32"), "ipv4.never-default", "yes", "ipv6.method", "disabled"])?;
-        if let Err(e) = nmcli(&["--wait", "15", "connection", "up", "id", CABLE]) {
-            let _ = nmcli(&["connection", "delete", "id", CABLE]);
-            return Err(e);
+        let up = std::thread::spawn(|| nmcli(&["--wait", "30", "connection", "up", "id", CABLE]));
+        // the socket has its address before NetworkManager has done everything around it: that's all it takes
+        loop {
+            if nets().iter().any(|n| n.name == socket && n.ip == me) {
+                return Ok(me);
+            }
+            if up.is_finished() {
+                return match up.join() {
+                    Ok(Err(e)) => {
+                        let _ = nmcli(&["connection", "delete", "id", CABLE]);
+                        Err(e)
+                    }
+                    _ => Ok(me),
+                };
+            }
+            std::thread::sleep(Duration::from_millis(100));
         }
-        Ok(me)
     }
 
     /// Before connecting: is the cable that was set up earlier in use? If not, use it.
