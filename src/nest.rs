@@ -1560,6 +1560,36 @@ mod tests {
         }
     }
 
+    /// Not a test: how long a large project takes. `cargo test --release large_nest -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn large_nest() {
+        for n in [150, 500] {
+            let mut doc = Document::default();
+            boarded(&mut doc, 900.0, 600.0, 1);
+            for i in 0..n {
+                let k = i as f64;
+                let kind = match i % 4 {
+                    0 => ShapeKind::Ellipse { rx: 20.0 + k % 23.0, ry: 20.0 + k % 23.0 },
+                    1 => ShapeKind::Rect { w: 60.0 + k % 71.0, h: 30.0 + k % 37.0, cr: 5.0 },
+                    2 => ShapeKind::Path(crate::model::PathData::polyline(&[p2(0.0, 0.0), p2(90.0, 0.0), p2(90.0, 25.0), p2(30.0, 25.0), p2(30.0, 70.0), p2(0.0, 70.0)], true)),
+                    _ => ShapeKind::Polygon { n: 5, rx: 35.0, ry: 35.0 },
+                };
+                doc.shapes.push(Shape::new(kind, Xform::translate(3000.0 + 200.0 * k, 0.0), 0));
+            }
+            let sel: Vec<usize> = (0..n).collect();
+            let set = NestSettings { rotations: Rotations::Every, step: 45.0, ..Default::default() };
+            let t = std::time::Instant::now();
+            let r = run(&prepare_on(&doc, &sel, doc.boards[0].rect(), [0, 2], &set).unwrap(), &AtomicBool::new(false), &|_| {});
+            println!("{n} parts: {} sheets, {} left, {:.1}% used, {:.1} s", r.sheets, r.not_placed, r.usage(), t.elapsed().as_secs_f64());
+            apply(&mut doc, &r);
+            for i in 0..r.sheets {
+                let b = doc.boards[i].rect();
+                check(&doc, &set, &[vec![b.min, p2(b.max.x, b.min.y), b.max, p2(b.min.x, b.max.y), b.min]], &doc.on_board(i));
+            }
+        }
+    }
+
     /// Not a test: how the two ways compare. `cargo test --release compare_nesting -- --ignored --nocapture`
     #[test]
     #[ignore]

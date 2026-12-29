@@ -425,6 +425,10 @@ impl Settings {
         s.check_updates = b(v, "check_updates").unwrap_or(s.check_updates);
         if let Some(n) = v.get("nest").and_then(|n| serde_json::from_value(n.clone()).ok()) {
             s.nest = n;
+            // up to 0.3.0 the limit was 3 seconds, too short for several sheets
+            if v.get("nest").is_some_and(|n| n.get("more_sheets").is_none()) && s.nest.time_limit == 3.0 {
+                s.nest.time_limit = crate::nest::NestSettings::default().time_limit;
+            }
         }
         s.colony_count = v.get("colony_count").and_then(|c| c.as_u64()).unwrap_or(0).min(u32::MAX as u64 - 1) as u32;
         if let Some(r) = v.get("recut").and_then(|r| serde_json::from_value::<crate::recut::How>(r.clone()).ok()) {

@@ -62,7 +62,7 @@ fn nearest(a: &[Vec<P2>], b: &[Vec<P2>]) -> Option<Gap> {
     let segs = |l: &[Vec<P2>]| -> Vec<(P2, P2, BBox)> { l.iter().flat_map(|l| l.windows(2)).map(|w| (w[0], w[1], BBox::from_points(w))).collect() };
     let (sa, sb) = (segs(a), segs(b));
     let mut best: Option<Gap> = None;
-    let mut offer = |p: P2, q: P2, best: &mut Option<Gap>| {
+    let offer = |p: P2, q: P2, best: &mut Option<Gap>| {
         let d = p.dist(q);
         if best.is_none_or(|g| d < g.size) {
             *best = Some(Gap { a: p, b: q, size: d, side: None });
