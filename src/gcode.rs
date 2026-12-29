@@ -204,6 +204,8 @@ impl Controller {
 /// allow reversing on; optimal entry point off; remove overlaps off (overlap distance 0.1 mm); hide backlash off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CutOptimize {
+    /// Off: everything is cut in the order of the shape list, and the choices below wait ("Optimize Cut Path").
+    pub on: bool,
     /// Cut shapes inside other shapes first, so parts don't move before their holes are cut.
     pub inner_first: bool,
     /// Go to the nearest next shape instead of following the shape list.
@@ -216,7 +218,7 @@ pub struct CutOptimize {
 
 impl Default for CutOptimize {
     fn default() -> Self {
-        CutOptimize { inner_first: true, reduce_travel: true, best_direction: true, best_start: false }
+        CutOptimize { on: true, inner_first: true, reduce_travel: true, best_direction: true, best_start: false }
     }
 }
 
@@ -364,11 +366,41 @@ pub struct JobStart {
     pub anchor: [u8; 2],
     /// The user origin, in mm on the bed.
     pub user_origin: (f64, f64),
+    /// With Cut Selected Graphics: the anchor point is one of the selected shapes' own box ("Use Selection
+    /// Origin"). Off: of everything that would burn, so the selected shapes keep their place in the design.
+    pub selection_origin: bool,
+    /// Where a Ruida's head goes when a job is finished.
+    pub finish: Finish,
+    pub finish_at: (f64, f64),
+}
+
+/// Where a Ruida's head goes when a job has finished by itself. The controller parks it first, in its own way
+/// (its Return position setting: often an origin saved on its panel long ago).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Finish {
+    /// Back to where it was when Start was pressed.
+    #[default]
+    Back,
+    /// To a saved point on the bed.
+    Point,
+    /// Wherever the controller leaves it.
+    Laser,
+}
+
+impl Finish {
+    pub const ALL: [Finish; 3] = [Finish::Back, Finish::Point, Finish::Laser];
+    pub fn label(self) -> &'static str {
+        match self {
+            Finish::Back => "Back to where it started",
+            Finish::Point => "Go to a point",
+            Finish::Laser => "Leave it to the laser",
+        }
+    }
 }
 
 impl Default for JobStart {
     fn default() -> Self {
-        JobStart { from: StartFrom::Absolute, anchor: [0, 0], user_origin: (0.0, 0.0) }
+        JobStart { from: StartFrom::Absolute, anchor: [0, 0], user_origin: (0.0, 0.0), selection_origin: true, finish: Finish::Back, finish_at: (0.0, 0.0) }
     }
 }
 
@@ -378,6 +410,8 @@ pub struct Placement {
     /// Move the job so its anchor point lands here (laser coordinates). None: leave the design where it is.
     pub target: Option<P2>,
     pub anchor: [u8; 2],
+    /// The box the anchor point belongs to, when it isn't the box of the shapes in the job.
+    pub anchor_box: Option<BBox>,
     /// The work area in laser coordinates, or None when it isn't known (an unhomed laser with Current
     /// position): then nothing is left out for being off the bed, and the caller checks the job's size.
     pub bed: Option<BBox>,
@@ -395,7 +429,7 @@ pub struct Placement {
 
 impl Placement {
     pub fn absolute(dev: &Device) -> Placement {
-        Placement { target: None, anchor: [0, 0], bed: Some(bed_box(dev)), start: P2::default(), end: P2::default(), before: Vec::new(), after: Vec::new(), return_to: None, relative: false }
+        Placement { target: None, anchor: [0, 0], anchor_box: None, bed: Some(bed_box(dev)), start: P2::default(), end: P2::default(), before: Vec::new(), after: Vec::new(), return_to: None, relative: false }
     }
 }
 
@@ -572,6 +606,21 @@ pub fn build_job(doc: &Document, dev: &Device, only: Option<&[usize]>) -> Job {
     build_job_placed(doc, dev, only, &Placement::absolute(dev))
 }
 
+/// The box around everything a design burns.
+pub fn burning_box(doc: &Document) -> Option<BBox> {
+    let mut leaves = Vec::new();
+    for s in &doc.shapes {
+        s.leaves(Xform::IDENTITY, &mut leaves);
+    }
+    let burns = |layer: usize| doc.cut(layer).map(|c| c.output).unwrap_or(layer < COLOR_LAYERS);
+    let b = leaves.iter().filter(|(l, _)| burns(l.layer)).fold(BBox::EMPTY, |b, (l, x)| {
+        let mut l = l.clone();
+        l.xform = *x;
+        b.union(&l.bbox())
+    });
+    (!b.is_empty()).then_some(b)
+}
+
 /// Build the job, placed on the laser as `place` says (Start from).
 pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, place: &Placement) -> Job {
     let mut em = Emitter { dev, bed: place.bed, only: None, frequency: 0.0, pulse_width: None, tab_points: Vec::new(), start_points: Vec::new(), out: String::new(), pos: place.start, scan: false, moves: Vec::new(), cut_len: 0.0, travel_len: 0.0, secs: 0.0, cut_secs: 0.0, travel_secs: 0.0, last_f: -1.0, last_s: -1.0 };
@@ -604,7 +653,7 @@ pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, pl
     // Start from: move the whole job so its anchor point lands on the start point
     let mut shift = P2::default();
     if let Some(t) = place.target {
-        let b = per_shape.iter().flatten().filter(|(l, _)| burns(l.layer)).fold(BBox::EMPTY, |b, (l, x)| b.union(&bbox_of(l, x)));
+        let b = place.anchor_box.unwrap_or_else(|| per_shape.iter().flatten().filter(|(l, _)| burns(l.layer)).fold(BBox::EMPTY, |b, (l, x)| b.union(&bbox_of(l, x))));
         if !b.is_empty() {
             shift = t - anchor_point(&b, place.anchor);
         }
@@ -836,7 +885,10 @@ fn tab_items(mut lines: Vec<Vec<P2>>, cs: &CutSetting, manual: &[P2], starts: &[
 
 fn emit_lines(em: &mut Emitter, on: &[&(Shape, Xform)], cs: &CutSetting) {
     let lines = crate::toolpath::apply_kerf(vector_lines(on), cs.kerf);
-    let o = em.dev.opt;
+    let o = match em.dev.opt {
+        o if o.on => o,
+        _ => CutOptimize { on: false, inner_first: false, reduce_travel: false, best_direction: false, best_start: false },
+    };
     // a shape waits until everything inside it has been cut ("Cut Inner Shapes First")
     let inside = if o.inner_first { containment(&lines) } else { vec![Vec::new(); lines.len()] };
     let mine: Vec<P2> = em.tab_points.iter().filter(|(_, ls)| ls.contains(&cs.index)).map(|(p, _)| *p).collect();
@@ -1781,5 +1833,23 @@ mod laser_on_tests {
             }
             assert_eq!(build_job(&doc, &Device::default(), None).cut_length, 0.0, "{mode:?}");
         }
+    }
+
+    /// Use Selection Origin: off, a selected shape keeps its place in the whole design.
+    #[test]
+    fn the_anchor_can_belong_to_the_whole_design() {
+        let mut d = Document::default();
+        for x in [10.0, 110.0] {
+            d.shapes.push(Shape::new(ShapeKind::Rect { w: 20.0, h: 20.0, cr: 0.0 }, Xform::translate(x + 10.0, 20.0), 0));
+        }
+        d.cuts = vec![CutSetting::new(0)];
+        let whole = burning_box(&d).unwrap();
+        assert!((whole.min.x - 10.0).abs() < 1e-9 && (whole.max.x - 130.0).abs() < 1e-9);
+        d.shapes.remove(0);
+        let dev = Device { width: 500.0, height: 500.0, ..Default::default() };
+        let left = |place: &Placement| build_job_placed(&d, &dev, None, place).moves.iter().filter(|m| m.power > 0.0).map(|m| m.from.x.min(m.to.x)).fold(f64::MAX, f64::min);
+        let place = Placement { target: Some(p2(200.0, 200.0)), ..Placement::absolute(&dev) };
+        assert!((left(&place) - 200.0).abs() < 0.01, "the shape's own corner");
+        assert!((left(&Placement { anchor_box: Some(whole), ..place }) - 300.0).abs() < 0.01, "100 mm further, as in the design");
     }
 }

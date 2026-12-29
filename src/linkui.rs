@@ -2,16 +2,15 @@
 //! connected), says what to do, and has buttons that do it. The finding out is in `crate::link`.
 
 use crate::app::App;
-use crate::link::{Fix, Found, No, Trouble};
+use crate::link::{Fix, Found, No, Search, Trouble};
 use eframe::egui::{self, vec2, Context, RichText, Ui};
-use std::net::Ipv4Addr;
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
 
 /// What came of a button.
 pub enum Done {
     Allowed(Result<(), No>),
-    Cable(String, Result<Ipv4Addr, String>),
-    Found(Result<(Vec<Found>, usize), String>),
+    Found(Search),
 }
 
 /// The window, and what it's doing.
@@ -22,7 +21,7 @@ pub struct Help {
     note: Option<String>,
     /// Lasers found, to choose from.
     found: Vec<Found>,
-    work: Option<(&'static str, Receiver<Done>)>,
+    work: Option<(Arc<Mutex<String>>, Receiver<Done>)>,
     copied: f64,
 }
 
@@ -44,13 +43,14 @@ impl Help {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn begin(app: &mut App, what: &'static str, f: impl FnOnce() -> Done + Send + 'static) {
+fn begin(app: &mut App, what: &str, f: impl FnOnce(&dyn Fn(String)) -> Done + Send + 'static) {
     let (tx, rx) = std::sync::mpsc::channel();
+    let doing = Arc::new(Mutex::new(what.to_string()));
     app.help_link.note = None;
     app.help_link.found.clear();
-    app.help_link.work = Some((what, rx));
+    app.help_link.work = Some((doing.clone(), rx));
     std::thread::spawn(move || {
-        let _ = tx.send(f());
+        let _ = tx.send(f(&|s| *doing.lock().unwrap() = s));
     });
 }
 
@@ -62,14 +62,10 @@ impl App {
             return;
         }
         match fix {
-            Fix::Allow(port) => begin(self, "Waiting for your password in Linux's own window…", move || Done::Allowed(crate::link::allow(&port))),
-            Fix::Cable { socket, laser } => begin(self, "Setting up the cable…", move || {
-                let r = crate::link::cable(&socket, laser);
-                Done::Cable(socket, r)
-            }),
+            Fix::Allow(port) => begin(self, "Waiting for your password in Linux's own window…", move |_| Done::Allowed(crate::link::allow(&port))),
             Fix::Find => {
                 let typed = self.settings.device.ip.trim().parse().ok();
-                begin(self, "Looking for the laser. This takes a few seconds…", move || Done::Found(crate::link::find(typed)))
+                begin(self, "Looking for the laser…", move |say| Done::Found(crate::link::find(typed, say)))
             }
         }
     }
@@ -80,7 +76,7 @@ impl App {
     pub fn find_laser(&mut self) {
         self.help_link.show(Trouble {
             what: "Looking for your laser on the network".into(),
-            todo: vec!["The laser has to be on, with its network cable plugged in.".into()],
+            todo: vec!["The laser has to be on, with its network cable plugged into this computer or into your internet box (router).".into()],
             fixes: vec![Fix::Find],
             details: "looking for a laser".into(),
             ..Default::default()
@@ -117,35 +113,27 @@ impl App {
             Done::Allowed(Err(No::Cancelled)) => "The password window was closed, so nothing was changed.".into(),
             Done::Allowed(Err(No::Refused)) => "Linux didn't accept that. The password was wrong, or this system can't show a password window. You can try again, or do it by hand (below).".into(),
             Done::Allowed(Err(No::Failed(e))) => format!("That didn't work: {e}. You can do it by hand (below)."),
-            Done::Cable(socket, Ok(_)) => {
-                self.settings.device.cable = socket;
-                self.save_settings(now);
-                self.connect_laser(now);
+            Done::Found(Ok(v)) if v.len() == 1 => {
+                self.use_address(v[0].clone(), now);
                 return;
             }
-            Done::Cable(_, Err(e)) => format!("The cable couldn't be set up: {e}."),
-            Done::Found(Ok((v, _))) if v.len() == 1 => {
-                self.use_address(v[0].ip, now);
-                return;
-            }
-            Done::Found(Ok((v, _))) if !v.is_empty() => {
+            Done::Found(Ok(v)) => {
                 self.help_link.found = v;
                 "More than one laser answered. Which one is yours? Its address is on its own screen.".into()
             }
-            Done::Found(Ok((_, 0))) => "This computer isn't connected to a home network, so there was nowhere to look.".into(),
-            Done::Found(Ok((_, n))) => {
-                let cable = self.help_link.trouble.as_ref().is_some_and(|t| t.fixes.iter().any(|f| matches!(f, Fix::Cable { .. })));
-                format!("Asked {n} addresses near this computer's own, but no Ruida laser answered. {}", if cable { "If the laser's cable goes straight into this computer, press “Set Up the Cable” instead." } else { "Check that the laser is on and its cable is in, and compare the address with the laser's own screen." })
+            Done::Found(Err(t)) => {
+                self.help_link.show(t);
+                return;
             }
-            Done::Found(Err(e)) => e,
         };
         self.help_link.note = Some(note);
     }
 
     /// Connect to the laser at this address from now on.
-    fn use_address(&mut self, ip: Ipv4Addr, now: f64) {
-        self.toast(format!("Found your laser at {ip}."), now);
-        self.settings.device.ip = ip.to_string();
+    fn use_address(&mut self, f: Found, now: f64) {
+        self.toast(format!("Found your laser at {}.", f.ip), now);
+        self.settings.device.ip = f.ip.to_string();
+        self.settings.device.cable = f.socket;
         self.settings.device.by_network = true;
         self.save_settings(now);
         self.connect_laser(now);
@@ -156,7 +144,7 @@ pub fn window(ctx: &Context, app: &mut App) {
     let now = ctx.input(|i| i.time);
     app.link_tick(now);
     let Some(t) = app.help_link.trouble.clone() else { return };
-    let busy = app.help_link.work.as_ref().map(|w| w.0);
+    let busy = app.help_link.work.as_ref().map(|w| w.0.lock().unwrap().clone());
     let connecting = app.laser.state.starts_with("Connecting");
     if busy.is_some() || connecting {
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -178,7 +166,7 @@ pub fn window(ctx: &Context, app: &mut App) {
             });
             ui.add_space(4.0);
         }
-        if let Some(what) = busy.or(connecting.then_some("Connecting…")) {
+        if let Some(what) = busy.clone().or(connecting.then(|| "Connecting…".to_string())) {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label(what);
@@ -188,7 +176,7 @@ pub fn window(ctx: &Context, app: &mut App) {
         }
         for f in &app.help_link.found {
             if ui.button(format!("Use {}", f.ip)).clicked() {
-                choose = Some(f.ip);
+                choose = Some(f.clone());
             }
         }
         ui.add_space(6.0);
@@ -198,8 +186,7 @@ pub fn window(ctx: &Context, app: &mut App) {
                     for (i, f) in t.fixes.iter().enumerate() {
                         let (text, tip) = match f {
                             Fix::Allow(_) => ("Allow the USB Laser", "Asks for your computer's password once"),
-                            Fix::Cable { .. } => ("Set Up the Cable", "Sets this computer's network socket so it can talk to the laser. Wi-Fi and internet stay as they are"),
-                            Fix::Find => ("Find My Laser", "Asks every address on your home network whether it is a Ruida laser"),
+                            Fix::Find => ("Find My Laser", "Looks on your home network and on every network cable, and sets this computer up to reach the laser. Your internet stays as it is. Takes up to half a minute"),
                         };
                         let b = if i == 0 { egui::Button::new(RichText::new(text).strong().color(egui::Color32::WHITE)).fill(egui::Color32::from_rgb(36, 104, 190)) } else { egui::Button::new(text) };
                         if ui.add(b).on_hover_text(tip).clicked() {
@@ -230,8 +217,8 @@ pub fn window(ctx: &Context, app: &mut App) {
             });
         }
     });
-    if let Some(ip) = choose {
-        app.use_address(ip, now);
+    if let Some(f) = choose {
+        app.use_address(f, now);
     } else if let Some(f) = fix {
         app.link_fix(f);
     } else if again {

@@ -454,7 +454,15 @@ impl App {
     /// What the laser is given: the selected artboard's shapes (or the selected ones with Cut Selected Graphics)
     /// lying on the bed, with that artboard's settings.
     pub fn burn_doc(&self) -> Document {
-        let only = (self.cut_selected && !self.recutting).then_some(self.sel.as_slice());
+        self.burn_doc_of((self.cut_selected && !self.recutting).then_some(self.sel.as_slice()))
+    }
+
+    /// The same for everything on the artboard, also with Cut Selected Graphics on.
+    pub fn whole_burn_doc(&self) -> Document {
+        self.burn_doc_of(None)
+    }
+
+    fn burn_doc_of(&self, only: Option<&[usize]>) -> Document {
         if self.doc.boards.is_empty() {
             let mut d = self.doc.clone();
             if let Some(o) = only {

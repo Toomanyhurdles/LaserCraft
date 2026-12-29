@@ -435,6 +435,8 @@ pub enum Do {
     Home,
     /// Move the head through these points, laser off: the laser's own numbers, mm, and mm/s.
     Go(Vec<P2>, f64),
+    /// The same for one point, once the head has come to rest after a job.
+    Park(P2, f64),
 }
 
 /// What happened to a job.
@@ -546,13 +548,16 @@ mod live {
                 let _ = p.write_data_terminal_ready(true);
                 Ok((Box::new(Usb(p)), name.clone()))
             }
-            Via::Net(ip, _) => {
+            Via::Net(ip, socket) => {
                 let s = std::net::UdpSocket::bind(("0.0.0.0", PORT_FROM_LASER)).map_err(|e| Trouble {
                     what: "Another program on this computer is already talking to the laser.".into(),
                     todo: vec!["Close LightBurn, RDWorks, or another LaserCraft window, then press Try Again. Only one program at a time can talk to the laser.".into()],
                     details: format!("network port {PORT_FROM_LASER}: {e}"),
                     ..Default::default()
                 })?;
+                if !socket.is_empty() {
+                    link::through(&s, socket);
+                }
                 Ok((Box::new(Net(s, ip.clone())), ip.clone()))
             }
         }
@@ -733,6 +738,8 @@ mod live {
         Send { pieces: Vec<Vec<u8>>, at: usize, store: Option<String> },
         Home,
         Go { points: VecDeque<P2>, speed: f64, to: Option<(P2, Instant, u32)> },
+        /// Wait until the head is still (where it was at the last look, and how many looks it has been), then go.
+        Park { to: P2, speed: f64, begun: Instant, seen: Instant, last: Option<P2>, looks: u32 },
         List,
         RunFile(usize),
     }
@@ -800,6 +807,10 @@ mod live {
 
         /// Do what was asked. Stop and Pause jump the queue.
         pub(super) fn take(&mut self, d: Do) -> Result<(), String> {
+            // whatever is asked for next comes before parking the head
+            if !matches!(d, Do::Pause | Do::Resume | Do::ListFiles) {
+                self.tasks.retain(|t| !matches!(t, Task::Park { .. }));
+            }
             match d {
                 Do::Stop => {
                     let halfway = self.sending();
@@ -817,6 +828,10 @@ mod live {
                 }
                 Do::Pause => self.talk.tell(&PAUSE)?,
                 Do::Resume => self.talk.tell(&RESUME)?,
+                Do::Park(to, speed) => {
+                    self.tasks.retain(|t| !matches!(t, Task::Park { .. }));
+                    self.tasks.push_back(Task::Park { to, speed, begun: Instant::now(), seen: self.asked, last: None, looks: 0 });
+                }
                 Do::Run(pieces) => self.tasks.push_back(Task::Send { pieces, at: 0, store: None }),
                 Do::Store(pieces, name) => self.tasks.push_back(Task::Send { pieces, at: 0, store: Some(name) }),
                 Do::RunFile(n) => self.tasks.push_back(Task::RunFile(n)),
@@ -1001,6 +1016,27 @@ mod live {
                     long(&mut c, um(p.x));
                     long(&mut c, um(p.y));
                     self.talk.tell(&c)?;
+                    return Ok(false);
+                }
+                Some(Task::Park { to, speed, begun, seen, last, looks }) => {
+                    // a new job was started at the laser, or it never came to rest
+                    if self.status & (RUNNING | PAUSED) != 0 || begun.elapsed() > Duration::from_secs(60) {
+                        self.tasks.pop_front();
+                        return Ok(false);
+                    }
+                    // (looked at once for each reading of the position)
+                    if self.asked <= *seen {
+                        return Ok(false);
+                    }
+                    let still = self.status & MOVING == 0 && matches!((*last, self.pos), (Some(a), Some(b)) if a.dist(b) < 0.02);
+                    (*looks, *last, *seen) = (if still { *looks + 1 } else { 0 }, self.pos, self.asked);
+                    if *looks >= 4 {
+                        let (to, speed) = (*to, *speed);
+                        self.tasks.pop_front();
+                        if self.pos.is_none_or(|p| p.dist(to) > 0.2) {
+                            self.tasks.push_front(Task::Go { points: [to].into(), speed, to: None });
+                        }
+                    }
                     return Ok(false);
                 }
                 // busy with something else: wait, but don't run a move or a home long after it was asked for
@@ -1348,6 +1384,9 @@ mod tests {
         job_open: bool,
         refuse: u32,
         files: Vec<String>,
+        /// Where its own Return position setting sends the head after a job, a third of the way per look.
+        parks: Option<(i64, i64)>,
+        parking: u32,
     }
 
     impl Pretend {
@@ -1364,7 +1403,15 @@ mod tests {
                                 (self.x, self.y) = (x, y);
                             }
                             let was = (self.run > 0) as i64 * RUNNING | self.paused as i64 * PAUSED | (self.homing > 0) as i64 * MOVING;
+                            if self.parking > 0 {
+                                let (x, y) = self.parks.unwrap();
+                                (self.x, self.y) = (self.x + (x - self.x) / self.parking as i64, self.y + (y - self.y) / self.parking as i64);
+                                self.parking -= 1;
+                            }
                             if !self.paused {
+                                if self.run == 1 && self.parks.is_some() {
+                                    self.parking = 3;
+                                }
                                 self.run = self.run.saturating_sub(1);
                             }
                             self.homing = self.homing.saturating_sub(1);
@@ -1608,6 +1655,38 @@ mod tests {
         let (notes, _) = run(&mut s, 4);
         assert!(notes.iter().filter(|n| matches!(n, Note::Problem(_))).count() == 2, "{notes:?}");
         assert_eq!(p.lock().unwrap().count(&[0xD9]), 3);
+    }
+
+    /// The controller parks the head at an origin saved on its panel; then it goes back to where it was.
+    #[test]
+    fn the_head_goes_back_after_the_controller_parked_it() {
+        let (p, mut s) = laser(false);
+        p.lock().unwrap().parks = Some((333_000, 444_000));
+        run(&mut s, 1);
+        let start = s.at().unwrap();
+        s.take(Do::Run(job())).unwrap();
+        let mut ended = false;
+        while !ended {
+            ended = run(&mut s, 1).0.iter().any(|n| matches!(n, Note::Ended { stopped: false, .. }));
+        }
+        s.take(Do::Park(start, 100.0)).unwrap();
+        while p.lock().unwrap().x != 333_000 {
+            assert_eq!(p.lock().unwrap().count(&[0xD9]), 0, "not while the controller is moving it");
+            run(&mut s, 1);
+        }
+        run(&mut s, 12);
+        assert_eq!(s.at().unwrap(), start);
+        assert_eq!(p.lock().unwrap().count(&[0xD9, 0x10, 0x00]), 1);
+        // already there: nothing to do
+        s.take(Do::Park(start, 100.0)).unwrap();
+        run(&mut s, 12);
+        assert_eq!(p.lock().unwrap().count(&[0xD9]), 1);
+        // Stop, or anything else that's asked for, comes first
+        s.take(Do::Park(p2(5.0, 5.0), 100.0)).unwrap();
+        run(&mut s, 2);
+        s.take(Do::Stop).unwrap();
+        run(&mut s, 12);
+        assert_eq!(p.lock().unwrap().count(&[0xD9]), 1);
     }
 
     #[test]

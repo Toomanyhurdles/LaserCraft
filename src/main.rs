@@ -234,7 +234,7 @@ impl Root {
                 // the Laser panel with Start from set to a user origin
                 "jobstart" => {
                     app.open_panel(app::SideTab::Laser);
-                    app.settings.job_start = gcode::JobStart { from: gcode::StartFrom::UserOrigin, anchor: [1, 1], user_origin: (120.0, 80.0) };
+                    app.settings.job_start = gcode::JobStart { from: gcode::StartFrom::UserOrigin, anchor: [1, 1], user_origin: (120.0, 80.0), ..Default::default() };
                 }
                 // a cut layer's kerf and tabs settings, with tabs placed by hand and the job previewed
                 "tabs" => {
@@ -878,6 +878,14 @@ fn main() -> eframe::Result {
     }
     if args.iter().any(|a| a == "--mcp") {
         mcp::run_server();
+        return Ok(());
+    }
+    if let Some(i) = args.iter().position(|a| a == "--find-laser") {
+        // the same search as the Find My Laser button, for the terminal
+        match link::find(args.get(i + 1).and_then(|a| a.parse().ok()), &|s| println!("{s}")) {
+            Ok(v) => v.iter().for_each(|f| println!("Found a Ruida laser at {}{}", f.ip, if f.socket.is_empty() { String::new() } else { format!(" through {}", f.socket) })),
+            Err(t) => println!("{}", t.text()),
+        }
         return Ok(());
     }
     if let Some(i) = args.iter().position(|a| a == "--bench") {

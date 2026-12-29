@@ -27,6 +27,8 @@ pub struct Work {
     pub file_to_run: Option<usize>,
     /// The work area the Ruida says it has, mm.
     pub bed: Option<(f64, f64)>,
+    /// Where the head was when the job was started, mm on the bed.
+    pub from: Option<P2>,
 }
 
 impl App {
@@ -254,6 +256,7 @@ impl App {
         self.work.sending = Some((0, pieces.len()));
         self.work.board = self.active_board_id();
         self.work.recut = false;
+        self.work.from = Some(p2(self.laser.pos.0, self.laser.pos.1));
         self.ruida(ruida::Do::Run(pieces));
         self.job_started = None;
         self.job_finished_after = None;
@@ -291,6 +294,7 @@ impl App {
         self.work.recut = false;
         self.job_estimate = 0.0;
         self.job_finished_after = None;
+        self.work.from = Some(p2(self.laser.pos.0, self.laser.pos.1));
         self.ruida(ruida::Do::RunFile(n));
     }
 
@@ -341,6 +345,11 @@ impl App {
             return;
         }
         if self.is_ruida() {
+            // and back to where it was, like after a job
+            let mut pts = pts;
+            if self.settings.job_start.finish == gcode::Finish::Back && job.return_to.is_none() {
+                pts.push(p2(self.laser.pos.0, self.laser.pos.1));
+            }
             self.go_ruida(pts, now);
             self.job = Some(job);
             return;
@@ -394,6 +403,7 @@ impl App {
             Note::Ended { seconds, stopped } => {
                 self.job_started = None;
                 self.work.sending = None;
+                let from = self.work.from.take();
                 // the laser only says it isn't running: a job that ran much shorter than planned was stopped there
                 let short = self.job_estimate > 20.0 && seconds < self.job_estimate * 0.5;
                 if stopped {
@@ -405,6 +415,7 @@ impl App {
                     self.error("The job ended much sooner than expected, so it isn't marked as done. Check the sheet.", now);
                 } else {
                     self.job_ended(seconds, true, now);
+                    self.park(from);
                 }
             }
             Note::NoStart => {
@@ -422,6 +433,22 @@ impl App {
                 self.work.reading_files = false;
                 self.error(p, now);
             }
+        }
+    }
+
+    /// A job has finished on a Ruida: send the head where the Laser panel says. The controller parks it in its
+    /// own way first, so this waits until the head is still.
+    fn park(&mut self, from: Option<P2>) {
+        let js = self.settings.job_start;
+        let to = match js.finish {
+            gcode::Finish::Back => from,
+            gcode::Finish::Point => Some(p2(js.finish_at.0, js.finish_at.1)),
+            gcode::Finish::Laser => None,
+        };
+        if let Some(p) = to {
+            let (w, h) = (self.settings.device.width, self.settings.device.height);
+            let at = self.ruida_points(&[p2(p.x.clamp(0.0, w), p.y.clamp(0.0, h))]);
+            self.ruida(ruida::Do::Park(at[0], self.move_speed()));
         }
     }
 

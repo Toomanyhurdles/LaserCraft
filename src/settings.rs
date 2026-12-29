@@ -313,7 +313,7 @@ impl Settings {
             "units": if self.units == Units::Mm { "mm" } else { "in" },
             "keymap": self.keymap.to_json(),
             "device": { "name": d.name, "width": d.width, "height": d.height, "origin": d.origin, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "ip": d.ip, "by_network": d.by_network, "cable": d.cable, "home_set": d.home_set, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null),
-                "inner_first": d.opt.inner_first, "reduce_travel": d.opt.reduce_travel, "best_direction": d.opt.best_direction, "best_start": d.opt.best_start },
+                "optimize": d.opt.on, "inner_first": d.opt.inner_first, "reduce_travel": d.opt.reduce_travel, "best_direction": d.opt.best_direction, "best_start": d.opt.best_start },
             "mcp": { "command": self.mcp.command, "args": self.mcp.args, "tool": self.mcp.tool, "instructions": self.mcp.instructions },
             "recent": self.recent,
             "snap_grid": self.snap_grid,
@@ -392,6 +392,7 @@ impl Settings {
                 dv.rotary = r;
             }
             dv.board = t(d, "board").filter(|b| crate::k40::BOARDS.contains(&b.as_str())).unwrap_or_else(|| "M2".into());
+            dv.opt.on = b(d, "optimize").unwrap_or(true);
             dv.opt.inner_first = b(d, "inner_first").unwrap_or(dv.opt.inner_first);
             dv.opt.reduce_travel = b(d, "reduce_travel").unwrap_or(dv.opt.reduce_travel);
             dv.opt.best_direction = b(d, "best_direction").unwrap_or(dv.opt.best_direction);
@@ -440,7 +441,7 @@ impl Settings {
         }
         if let Some(j) = v.get("job_start").and_then(|j| serde_json::from_value::<crate::gcode::JobStart>(j.clone()).ok()) {
             let ok = |v: f64| if v.is_finite() { v } else { 0.0 };
-            s.job_start = crate::gcode::JobStart { anchor: [j.anchor[0].min(2), j.anchor[1].min(2)], user_origin: (ok(j.user_origin.0), ok(j.user_origin.1)), ..j };
+            s.job_start = crate::gcode::JobStart { anchor: [j.anchor[0].min(2), j.anchor[1].min(2)], user_origin: (ok(j.user_origin.0), ok(j.user_origin.1)), finish_at: (ok(j.finish_at.0), ok(j.finish_at.1)), ..j };
         }
         s.selection_cad_style = b(v, "selection_cad_style").unwrap_or(true);
         if let Some(x) = v.get("layer_defaults").and_then(|x| x.as_str()) {

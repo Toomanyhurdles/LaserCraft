@@ -1267,7 +1267,29 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         if ui.checkbox(&mut app.cut_selected, "Cut Selected Graphics").on_hover_text("Send only the shapes that are selected (also for Preview and saved job files)").changed() {
             app.job = None;
         }
+        let from = app.settings.job_start.from;
+        if app.cut_selected && from != crate::gcode::StartFrom::Absolute {
+            let mut on = app.settings.job_start.selection_origin;
+            if ui.checkbox(&mut on, "Use Selection Origin").on_hover_text("On: the job's anchor point is taken from the selected shapes alone.\nOff: from everything on the artboard, so the selected shapes burn where they would in the whole job").changed() {
+                app.settings.job_start.selection_origin = on;
+                app.job = None;
+                app.save_settings(ui.input(|i| i.time));
+            }
+        } else {
+            ui.add_enabled(false, egui::Checkbox::new(&mut false, "Use Selection Origin")).on_disabled_hover_text("For Cut Selected Graphics with Start from User origin or Current position");
+        }
+    });
+    ui.horizontal(|ui| {
+        let mut on = app.settings.device.opt.on;
+        if ui.checkbox(&mut on, "Optimize Cut Path").on_hover_text("Put the shapes in a better order (Optimization Settings). Off: they are cut in the order they were drawn").changed() {
+            app.settings.device.opt.on = on;
+            app.job = None;
+            app.save_settings(ui.input(|i| i.time));
+        }
         ui.menu_button("Optimization Settings", |ui| {
+            if !app.settings.device.opt.on {
+                ui.label("Optimize Cut Path is off, so these wait.");
+            }
             let o = &mut app.settings.device.opt;
             let mut save = ui.checkbox(&mut o.reduce_travel, "Reduce travel moves").on_hover_text("Go to the nearest shape next").changed();
             save |= ui.checkbox(&mut o.inner_first, "Cut inner shapes first").changed();
@@ -1362,7 +1384,7 @@ fn ruida_connection(ui: &mut Ui, app: &mut App) {
             });
             if d.by_network {
                 save |= ui.add(egui::TextEdit::singleline(&mut d.ip).hint_text("192.168.1.100").desired_width(110.0)).on_hover_text("The laser's network address, shown on its own screen").lost_focus();
-                find = ui.button("Find").on_hover_text("Look for the laser on your home network").clicked();
+                find = ui.button("Find").on_hover_text("Look for the laser on your home network and on every network cable").clicked();
             } else {
                 let shown = if d.port.is_empty() { "find it for me".to_string() } else { d.port.clone() };
                 egui::ComboBox::from_id_salt("ruida_port").width(118.0).selected_text(shown).show_ui(ui, |ui| {
@@ -1384,10 +1406,10 @@ fn ruida_connection(ui: &mut Ui, app: &mut App) {
         }
         if app.settings.device.by_network && !app.settings.device.cable.is_empty() && !app.laser.connected {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("The cable straight to the laser is set up.").size(11.0).color(col.weak));
+                ui.label(RichText::new(format!("Reached through {}, set up by LaserCraft.", app.settings.device.cable)).size(11.0).color(col.weak));
                 if ui.small_button("Undo").on_hover_text("Give the computer's network socket its own settings back").clicked() {
-                    app.settings.device.cable.clear();
-                    std::thread::spawn(crate::link::undo_cable);
+                    let socket = std::mem::take(&mut app.settings.device.cable);
+                    std::thread::spawn(move || crate::link::undo_cable(&socket));
                     save = true;
                 }
             });
@@ -1634,6 +1656,31 @@ fn job_start(ui: &mut Ui, app: &mut App) {
         }
         if js.from == StartFrom::CurrentPosition && !(app.laser.homed && app.laser.origin.is_some()) {
             ui.label(RichText::new("Not homed: LaserCraft can only check that the job is no bigger than the bed. Frame it first.").size(11.0).color(Color32::from_rgb(220, 140, 40)));
+        }
+    }
+    if app.is_ruida() {
+        use crate::gcode::Finish;
+        ui.horizontal(|ui| {
+            ui.label("When finished");
+            egui::ComboBox::from_id_salt("finish").width(150.0).selected_text(js.finish.label()).show_ui(ui, |ui| {
+                for f in Finish::ALL {
+                    ui.selectable_value(&mut js.finish, f, f.label());
+                }
+            })
+            .response
+            .on_hover_text("Where the head goes after a job, laser off. The laser parks it in its own way first; then LaserCraft moves it.\nLeave it to the laser: it stays where the laser's own Return position setting puts it.");
+        });
+        if js.finish == Finish::Point {
+            let u = app.settings.units;
+            ui.horizontal(|ui| {
+                ui.label("X");
+                ui.add(u.len(&mut js.finish_at.0, 0.0, app.settings.device.width, 0.1));
+                ui.label("Y");
+                ui.add(u.len(&mut js.finish_at.1, 0.0, app.settings.device.height, 0.1));
+                if ui.add_enabled(app.laser.connected, egui::Button::new("Here")).on_hover_text("Use the head's position now").on_disabled_hover_text("Connect to the laser first").clicked() {
+                    js.finish_at = app.laser.pos;
+                }
+            });
         }
     }
     // saved once a drag or typing has finished, not on every frame of it

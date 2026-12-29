@@ -1423,6 +1423,10 @@ impl App {
             return Ok(p);
         }
         p.anchor = js.anchor;
+        if self.cut_selected && !js.selection_origin && js.from != gcode::StartFrom::Absolute {
+            let d = if self.rotary_on() { crate::rotary::machine_doc(&self.whole_burn_doc(), &dev.rotary, dev.height) } else { self.whole_burn_doc() };
+            p.anchor_box = gcode::burning_box(&d);
+        }
         // the laser's 0,0 on the bed: moved by "Set origin here" (G92); unknown if that was done unhomed
         let origin = if for_file { Some((0.0, 0.0)) } else { self.laser.origin };
         let o = origin.unwrap_or((0.0, 0.0));
