@@ -82,7 +82,7 @@ The **Materials** library keeps the settings that worked, for each material, thi
 
 Preview and Play Preview never burn, and Frame only moves the head around the outline with the laser off. **Start** (the green button in the Laser panel) fires the laser.
 
-**Cut Selected Graphics** in the Laser panel sends only the shapes that are selected. It counts for Preview and saved job files too.
+**Cut Selected Graphics** in the Laser panel sends only the shapes that are selected. It counts for Preview and saved job files too. With Start from User origin or Current position there is also **Use Selection Origin**. On, the job's anchor point is taken from the selected shapes alone. Off, from everything on the artboard, so the selected shapes burn where they would in the whole job.
 
 ## Cutting some places again
 
@@ -99,7 +99,7 @@ Plywood often has hard glue spots where the laser doesn't get through. You don't
 
 ## Cut order
 
-Layers burn in the order of the Cuts / Layers list, top first: use the arrows beside the list, or drag a layer by its colored number. The order is saved with the project. Within a layer LaserCraft uses LightBurn-compatible defaults: nearest shape next, inner shapes before the shapes around them, and open lines from whichever end is closer. Change these with **Optimization Settings** in the Laser panel.
+Layers burn in the order of the Cuts / Layers list, top first: use the arrows beside the list, or drag a layer by its colored number. The order is saved with the project. Within a layer LaserCraft uses LightBurn-compatible defaults: nearest shape next, inner shapes before the shapes around them, and open lines from whichever end is closer. Change these with **Optimization Settings** in the Laser panel. **Optimize Cut Path** switches all of them off at once: then shapes are cut in the order they were drawn.
 
 ## Running a job
 
@@ -111,6 +111,11 @@ Layers burn in the order of the Cuts / Layers list, top first: use the arrows be
   - **Current position**: the job's anchor point goes where the head is now. Frame brings the head back to that point afterwards, so Start still begins there.
   - **Job anchor** (the nine dots) picks which point of the job that is: a corner, an edge's middle or the center.
   - LaserCraft still checks that the job stays on the bed. A laser that hasn't been homed doesn't know where its head is on the bed, so with Current position LaserCraft can only check that the job is no bigger than the bed: Frame it first.
+- **When finished** (Ruida lasers) sets where the head goes after a job, with the laser off:
+  - **Back to where it started**: where it was when you pressed Start (the default). Frame comes back too.
+  - **Go to a point**: a point you type, or the head's position now with **Here**.
+  - **Leave it to the laser**: a Ruida parks the head by itself, where its own **Return position** setting says. That is often an origin saved on its panel long ago.
+  - The laser always parks first; then LaserCraft moves the head. To skip the detour, set Return position to **No return** on the laser. After Stop, the head stays where it is.
 - **Save G-code** writes the job as a file named Project_-_Device_-_Time.gcode. With Current position, the file starts from wherever the head is when it runs.
 - **Ruida** controllers: see **Devices and settings → Ruida lasers**. **Start** sends the selected artboard to the laser and runs it. **Frame**, **Frame Shape**, **Home**, **Pause** and **Stop** work over the USB cable or the network. **Send to Laser** stores the job in the laser without starting it, **File List** shows what is stored, and **Save RD File** writes a file for a USB stick.
 - **Frame** goes round the job's box, **Frame Shape** round the shapes themselves like a rubber band. **Position Laser** moves the head to where you click, and **Go to Origin** to the point jobs count from. The laser is off for all of these.

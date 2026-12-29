@@ -10,6 +10,18 @@
 
 Align, distribute, center on the bed, bring to front or send to back, group and ungroup, and the arrays (grid, circular, along a path) — in the Arrange menu.
 
+## Dock
+
+**Dock Left, Right, Up** and **Down** (the four buttons with an arrow against a line, or Arrange → Dock) slide the selected parts until they touch another part or the edge of the artboard. It goes by the real outlines, so round parts nestle into each other.
+
+The small arrow after the buttons has the options:
+
+- **Move as group**: all selected parts stop together, as soon as one of them touches something. Off: each goes on until it touches something itself.
+- **Lock inner objects**: holes and engraving go along with the part they lie in.
+- **Gap**: stop this far before touching, for example the width of the laser's cut.
+
+A part that lies inside another one isn't held by it: it slides out, until it meets the outside of another part.
+
 ## Distance between parts
 
 **Distance Between Parts** (the last of the drawing tools, or the Arrange menu) puts two parts exactly as far apart as you want.

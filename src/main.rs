@@ -89,6 +89,7 @@ const HELP: &str = "LaserCraft — laser design and control
 Usage:
   lasercraft [project.lbrn2 | image.png]   open a project or image
   lasercraft --screenshot <file.png>       draw ~120 frames, save a picture of the window, exit
+  lasercraft --find-laser [address]        look for a Ruida laser on the network and on every network cable
   lasercraft --mcp                         run as an MCP server on stdin/stdout (for AI assistants)
   lasercraft --vectorize <in.png> <out.svg> turn a color picture into an SVG (VTracer)
   lasercraft --help

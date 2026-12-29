@@ -478,7 +478,9 @@ pub fn main_toolbar(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
 fn dock_options(ui: &mut Ui, app: &mut App) {
     let u = app.settings.units;
     let mut d = app.settings.dock;
-    let r = ui.add_sized([16.0, 24.0], egui::Button::new(RichText::new("⏷").size(10.0)).frame(false));
+    let r = ui.add_sized([16.0, 24.0], egui::Button::new("").frame(false));
+    let (c, ink) = (r.rect.center(), if r.hovered() { theme::ACCENT } else { theme::colors(ui.visuals().dark_mode).text });
+    ui.painter().add(egui::Shape::convex_polygon(vec![c + vec2(-4.0, -2.0), c + vec2(4.0, -2.0), c + vec2(0.0, 3.0)], ink, Stroke::NONE));
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Dock options"));
     egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.label(RichText::new("Dock").strong());

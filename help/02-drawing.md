@@ -25,6 +25,16 @@ Lines and arcs you draw onto the end of another open line join into one path, an
 
 Press **Q** (or Sketch > Construction) to turn the selection into construction geometry: dashed, used for snapping, relations and mirror lines, and never burned. With nothing selected, Q switches new drawing to construction lines.
 
+## Lining up text
+
+These are in the toolbar next to the font, and in Properties.
+
+- **Line up** left, middle or right: where the lines of a text line up, and which side stays put when you change the words. A text lined up left grows to the right.
+- **Top, center or bottom**: which of these stays put when you add lines. Press the lit button again to switch it off: then the first line stays put.
+- **Lines** (Line spacing in Properties): extra space between lines. Less than zero brings them closer.
+
+The text itself doesn't jump when you choose another side. These don't apply to text on a curve; stacked letters use only the line spacing.
+
 ## Vertical text
 
 The button beside **B** and *I* in the bar at the top (or **Direction** in Properties) has three choices:

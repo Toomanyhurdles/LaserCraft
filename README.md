@@ -88,6 +88,7 @@ with **Preview** and **Frame** at low power before burning it for real.
   spacing, margin, any rotation, optional mirroring and parts in holes, copies or fill-the-sheet, and a preview.
 * Mark to Recut: paint over the places a sheet wasn't cut through, and only those pieces of the lines are cut again.
 * Distance Between Parts: click two parts and type how far apart they should be, middle to middle or edge to edge.
+* Dock: slide parts left, right, up or down until they touch, by their real outlines, with an optional gap.
 * Images: brightness/contrast/gamma; threshold, grayscale, Floyd–Steinberg, Jarvis, Stucki, Sierra, Atkinson and
   halftone dithering, and 3D slice depth engraving, all resampled to the burn resolution and shown as they burn;
   masking a picture with a shape; tracing (precise or smooth curves via VTracer) with a live preview,
@@ -112,7 +113,7 @@ with **Preview** and **Frame** at low power before burning it for real.
 * Burn Colony tiles: collectible cards or coins with the ant mark, a serial number, the material and settings,
   and a QR code holding the settings; and the BurnAnt benchmark card.
 * Job set-up: Start from (absolute, a user origin or the head's current position, with a 9-point job
-  anchor), kerf offset, overscan on fills and images, and tabs on cuts (per layer, or clicked on by hand).
+  anchor), where the head goes when a Ruida job is finished, kerf offset, overscan on fills and images, and tabs on cuts (per layer, or clicked on by hand).
 * Variable text from `.csv` / `.txt` rows, serial numbers and the date, moving to the next row after each job.
 * Camera overlay: a USB camera (Linux), a network camera's snapshot address or a photo, lined up with four points.
   The network camera address you type is the only place LaserCraft fetches pictures from.

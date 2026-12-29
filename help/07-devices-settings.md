@@ -35,9 +35,16 @@ Open **Settings** (gear icon, top right):
 
 A network cable needs no permission, and is usually steadier than USB. In the Laser panel, choose **Network**.
 
-- **The laser and the computer need different addresses.** The first three numbers are the same, the last one is not: for example 192.168.1.100 for the laser and 192.168.1.50 for the computer. In LaserCraft, type the **laser's** address: it is on the laser's own screen, often under Menu, then IP or Network.
-- **The cable goes straight from the computer to the laser** (Linux): press **Connect**, then **Set Up the Cable** in the window that opens. LaserCraft gives the computer's network socket the right address. Wi-Fi and internet stay as they are, and with another cable in the socket the computer's own settings count again. **Undo** in the Laser panel removes it. On Windows and macOS, set the address of the network socket by hand in the computer's network settings.
-- **The laser is plugged into your internet box (router):** press **Find**. LaserCraft asks the addresses on your home network which one is a Ruida laser, and connects to it. If nothing is found, compare the first three numbers of the laser's address with the computer's; if they differ, change them on the laser's own screen.
+The cable can go straight from the computer to the laser, or into your internet box (router). Then press **Find My Laser** (or **Find** next to the address). It takes up to half a minute and tries everything for you:
+
+1. your home network,
+2. every other network socket of this computer, for a cable straight to the laser (Linux),
+3. your home network again, for a laser with an address from another network (Linux).
+
+When it finds the laser, it connects, and remembers the way for next time. Your internet stays as it is, and with another cable in the socket the computer's own settings count again. **Undo** in the Laser panel removes what was set up. If nothing is found, the window says what it saw and what to try; **Copy This Message** copies it for someone who helps you.
+
+- **By hand** (needed on Windows and macOS for a cable straight to the laser): the laser and the computer need different addresses. The first three numbers are the same, the last one is not: for example 192.168.1.100 for the laser and 192.168.1.50 for the computer. In LaserCraft, type the **laser's** address: it is on the laser's own screen, often under Menu, then IP or Network.
+- **No small lights next to the network socket?** Then there is no signal: try another cable or the other socket. Some computers' network chips (Intel I225 and I226) don't always see a slow device like a laser. A small network switch between the two, or plugging the laser into your internet box, gets around that.
 - Close LightBurn and RDWorks first: the laser talks to one program at a time.
 
 ## K40 lasers (M2 Nano board)
