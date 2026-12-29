@@ -628,8 +628,10 @@ fn text_options(ui: &mut Ui, app: &mut App) {
     let mut weld = style.weld;
     let mut case = style.case;
     let mut flow = style.flow;
+    let mut lines = style.line_spacing;
+    let (mut side, mut level) = (style.side, style.level);
     let mut busy = false;
-    egui::Grid::new("bar_text").num_columns(4).min_col_width(0.0).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
+    egui::Grid::new("bar_text").num_columns(6).min_col_width(0.0).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
         ui.label("Font");
         egui::ComboBox::from_id_salt("bar_font").selected_text(if spec.family.is_empty() { "Default (built-in)".to_string() } else { spec.family.clone() }).width(170.0).truncate().height(360.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show_ui(ui, |ui| {
             let id = egui::Id::unique("bar_font_filter");
@@ -650,6 +652,8 @@ fn text_options(ui: &mut Ui, app: &mut App) {
         });
         ui.label("Height");
         busy |= ui.add_sized([76.0, 22.0], u.len(&mut height, 0.5, 500.0, 0.2)).dragged();
+        ui.label("Lines");
+        busy |= ui.add_enabled_ui(style.path.is_none(), |ui| ui.add_sized([76.0, 22.0], u.len(&mut lines, -200.0, 200.0, 0.1)).on_hover_text("Extra space between lines. Less than zero brings them closer").dragged()).inner;
         ui.end_row();
         ui.label("Style");
         ui.horizontal(|ui| {
@@ -668,9 +672,11 @@ fn text_options(ui: &mut Ui, app: &mut App) {
             busy |= ui.add_sized([76.0, 22.0], u.len(&mut spacing, -50.0, 200.0, 0.1)).on_hover_text("Extra space between letters").dragged();
             ui.checkbox(&mut weld, "Weld").on_hover_text("Merge overlapping letters into one outline, so overlaps aren't burned twice");
         });
+        ui.label("Line up");
+        ui.add_enabled_ui(style.path.is_none() && style.flow != crate::model::TextFlow::Stacked, |ui| ui.horizontal(|ui| crate::panels::align_buttons(ui, &mut side, &mut level)));
         ui.end_row();
     });
-    let changed = spec != spec0 || height != h0 || spacing != style.letter_spacing || weld != style.weld || case != style.case || flow != style.flow;
+    let changed = spec != spec0 || height != h0 || spacing != style.letter_spacing || weld != style.weld || case != style.case || flow != style.flow || lines != style.line_spacing || (side, level) != (style.side, style.level);
     if !changed {
         return;
     }
@@ -681,6 +687,8 @@ fn text_options(ui: &mut Ui, app: &mut App) {
         app.new_text_style.weld = weld;
         app.new_text_style.case = case;
         app.new_text_style.flow = flow;
+        app.new_text_style.line_spacing = lines;
+        (app.new_text_style.side, app.new_text_style.level) = (side, level);
         return;
     }
     if !app.canvas.prop_drag {
@@ -688,6 +696,9 @@ fn text_options(ui: &mut Ui, app: &mut App) {
         app.canvas.prop_drag = busy;
     }
     for i in texts {
+        if (side, level) != (style.side, style.level) {
+            app.doc.shapes[i].align_text(side, level);
+        }
         if let ShapeKind::Text { font, height: h, style: st, backup, .. } = &mut app.doc.shapes[i].kind {
             // only what was changed, so several texts keep their other differences
             if spec != spec0 {
@@ -717,6 +728,9 @@ fn text_options(ui: &mut Ui, app: &mut App) {
             }
             if flow != style.flow {
                 st.flow = flow;
+            }
+            if lines != style.line_spacing {
+                st.line_spacing = lines;
             }
             *backup = None;
         }

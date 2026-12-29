@@ -1,7 +1,7 @@
 //! Text to vector outlines, using an installed system font (see `fonts.rs`) or the built-in font.
 
 use crate::geom::*;
-use crate::model::{TextFlow, TextStyle};
+use crate::model::{TextFlow, TextSide, TextStyle};
 use ab_glyph::{Font, FontArc, OutlineCurve};
 use std::sync::OnceLock;
 
@@ -14,6 +14,42 @@ fn default_font() -> Option<&'static FontArc> {
         FontArc::try_from_vec((*data.font).as_ref().to_vec()).ok()
     })
     .as_ref()
+}
+
+/// Where a line `wide` starts, left of the text's own zero (which is the text's left, middle or right).
+fn line_start(style: &TextStyle, wide: f64) -> f64 {
+    match style.side {
+        // (on a curve the middle is what sits on it, and Shift along moves it)
+        _ if style.path.is_some() => wide / 2.0,
+        TextSide::Start => 0.0,
+        TextSide::Middle => wide / 2.0,
+        TextSide::End => wide,
+    }
+}
+
+/// How far all lines move up so that the text's own zero is its top, its middle or its bottom (mm). `down`: how
+/// far each line is below the one before.
+fn level_shift(style: &TextStyle, lines: usize, capitals: f64, down: f64) -> f64 {
+    let last = lines.saturating_sub(1) as f64 * down;
+    match style.level {
+        _ if style.path.is_some() => 0.0,
+        None => 0.0,
+        Some(TextSide::Start) => -capitals,
+        Some(TextSide::Middle) => (last - capitals) / 2.0,
+        Some(TextSide::End) => last,
+    }
+}
+
+/// How high this font's capitals are, in mm.
+fn capitals(font: &FontArc, scale: f64, height: f64) -> f64 {
+    let h = font.outline(font.glyph_id('H')).map(|o| o.bounds.height() as f64 * scale).unwrap_or(height);
+    if h > height * 0.3 { h } else { height }
+}
+
+/// How far each line is below the one before, in mm.
+fn line_down(style: &TextStyle, height: f64) -> f64 {
+    // (the font's own height is 1.4 times the letters')
+    (height * 1.4 * 1.15 + style.line_spacing).max(0.0)
 }
 
 /// Outlines for `text` with cap-ish height `height` mm, baseline at y=0, centered horizontally.
@@ -37,12 +73,13 @@ pub fn text_outline(text: &str, font_spec: &str, height: f64, style: &TextStyle,
     let em = font.units_per_em().map(|e| e as f64).unwrap_or(units);
     let bold_grow = if fake_bold { em * BOLD_GROW } else { 0.0 };
     let mut lines_out: Vec<Vec<P2>> = Vec::new();
-    let line_h = units * 1.15;
     // stacked letters: every line is a column, set next to each other at the end
     let stacked = style.flow == TextFlow::Stacked && style.path.is_none();
     let mut columns: Vec<Vec<Vec<Vec<P2>>>> = Vec::new();
     // on a curve the text is one line
     let text = if style.path.is_some() { text.lines().collect::<Vec<_>>().join(" ") } else { text };
+    let down = line_down(style, height);
+    let shift = level_shift(style, text.lines().count(), capitals(font, scale, height), down);
     for (li, line) in text.lines().enumerate() {
         // where each glyph's middle is along the line (font units, from the line's start)
         let mut centers: Vec<f64> = Vec::new();
@@ -112,9 +149,9 @@ pub fn text_outline(text: &str, font_spec: &str, height: f64, style: &TextStyle,
         if !glyphs.is_empty() {
             pen -= spacing_units;
         }
-        let half = pen / 2.0;
-        let dy = -(li as f64) * line_h;
-        let place = |l: Vec<P2>| -> Vec<P2> { l.into_iter().map(|p| p2((p.x - half) * scale, (p.y + dy) * scale)).collect() };
+        let half = line_start(style, pen);
+        let dy = shift - li as f64 * down;
+        let place = |l: Vec<P2>| -> Vec<P2> { l.into_iter().map(|p| p2((p.x - half) * scale, p.y * scale + dy)).collect() };
         if let Some(tp) = &style.path {
             // each letter keeps its shape and is turned to follow the curve at its middle
             let cap = height;
@@ -184,6 +221,8 @@ pub fn word_lines(text: &str, font_spec: &str, height: f64, style: &TextStyle, w
     };
     let mut out = Vec::new();
     let mut start = 0;
+    let down = line_down(style, height);
+    let shift = level_shift(style, text.lines().count(), capitals(font, scale, height), down);
     for (li, line) in text.split('\n').enumerate() {
         let here = start..start + line.len();
         start = here.end + 1;
@@ -207,8 +246,8 @@ pub fn word_lines(text: &str, font_spec: &str, height: f64, style: &TextStyle, w
                 out.push([p2(whole.min.x - height * 0.18, before), p2(whole.min.x - height * 0.18, lay(&line[..to]).min.y)]);
                 continue;
             }
-            let half = (wide(&case(line)) - if line.is_empty() { 0.0 } else { one.letter_spacing / scale.max(1e-9) }) / 2.0;
-            let y = -(li as f64) * units * 1.15 * scale - height * 0.18;
+            let half = line_start(style, wide(&case(line)) - if line.is_empty() { 0.0 } else { one.letter_spacing / scale.max(1e-9) });
+            let y = shift - li as f64 * down - height * 0.18;
             let x = |s: &str| (wide(&case(s)) - half) * scale;
             let mut l = [p2(x(&line[..from]), y), p2(x(&line[..to]) - one.letter_spacing, y)];
             if style.flow == TextFlow::Turned {
@@ -231,12 +270,13 @@ fn stack(columns: Vec<Vec<Vec<Vec<P2>>>>, height: f64, style: &TextStyle) -> Vec
     let bounds = |g: &[Vec<P2>]| BBox::from_points(g.iter().flatten());
     let gap = (height * STACK_GAP + style.letter_spacing).max(-height * 0.5);
     let wide = columns.iter().map(|c| c.iter().map(|g| bounds(g)).filter(|b| !b.is_empty()).map(|b| b.width()).fold(height * 0.3, f64::max)).collect::<Vec<_>>();
-    let total: f64 = wide.iter().sum::<f64>() + height * COLUMN_GAP * wide.len().saturating_sub(1) as f64;
+    let between = (height * COLUMN_GAP + style.line_spacing).max(0.0);
+    let total: f64 = wide.iter().sum::<f64>() + between * wide.len().saturating_sub(1) as f64;
     let mut x = -total / 2.0;
     let mut out = Vec::new();
     for (col, w) in columns.into_iter().zip(wide) {
         let mid = x + w / 2.0;
-        x += w + height * COLUMN_GAP;
+        x += w + between;
         // capitals are as high as the text's height, near enough: every column starts there
         let mut top = height;
         let mut placed: Vec<Vec<Vec<P2>>> = Vec::new();
@@ -469,5 +509,46 @@ mod tests {
         let l = crate::lbrn::load_str(&crate::lbrn::save_string(&doc, &[])).unwrap();
         let ShapeKind::Text { style: back, .. } = &l.doc.shapes[0].kind else { unreachable!() };
         assert_eq!(back.path, style.path);
+    }
+
+    /// Left, middle, right; top, middle, bottom; and the space between lines.
+    #[test]
+    fn lines_line_up_and_spread() {
+        let lay = |t: &str, st: TextStyle| {
+            let l = text_outline(t, "", 10.0, &st, 0.05);
+            BBox::from_points(l.iter().flatten())
+        };
+        let with = |side: TextSide, level: Option<TextSide>, line_spacing: f64| TextStyle { side, level, line_spacing, ..Default::default() };
+        let near = |a: f64, b: f64| (a - b).abs() < 1.0;
+        let two = "HHHHHH\nH";
+        let (l, m, r) = (lay(two, with(TextSide::Start, None, 0.0)), lay(two, with(TextSide::Middle, None, 0.0)), lay(two, with(TextSide::End, None, 0.0)));
+        assert!(near(l.min.x, 0.0) && near(m.center().x, 0.0) && near(r.max.x, 0.0), "{l:?} {m:?} {r:?}");
+        // the short line, on its own side of the long one
+        let short = |side: TextSide| {
+            let v = text_outline(two, "", 10.0, &with(side, None, 0.0), 0.05);
+            BBox::from_points(v.iter().flatten().filter(|p| p.y < -2.0))
+        };
+        assert!((short(TextSide::Start).min.x - l.min.x).abs() < 1e-6 && (short(TextSide::End).max.x - r.max.x).abs() < 1e-6);
+        // up and down: capitals are as high as the text's height, near enough
+        let (t, c, b) = (lay(two, with(TextSide::Middle, Some(TextSide::Start), 0.0)), lay(two, with(TextSide::Middle, Some(TextSide::Middle), 0.0)), lay(two, with(TextSide::Middle, Some(TextSide::End), 0.0)));
+        assert!(near(t.max.y, 0.0) && near(c.center().y, 0.0) && near(b.min.y, 0.0), "{t:?} {c:?} {b:?}");
+        // 5 mm more between two lines makes the text 5 mm higher; nothing changes for one line
+        assert!((lay(two, with(TextSide::Middle, None, 5.0)).height() - m.height() - 5.0).abs() < 1e-6);
+        assert_eq!(lay("H", with(TextSide::Middle, None, 5.0)).height(), lay("H", TextStyle::default()).height());
+    }
+
+    #[test]
+    fn lining_up_differently_leaves_the_text_where_it_is() {
+        let mut s = crate::model::Shape::new(crate::model::ShapeKind::Text { text: "One\nlonger line".into(), font: String::new(), height: 10.0, style: TextStyle::default(), backup: None }, Xform::translate(50.0, 60.0), 0);
+        let was = s.bbox();
+        s.align_text(TextSide::Start, Some(TextSide::Start));
+        let now = s.bbox();
+        assert!((was.min - now.min).len() < 0.3 && (was.max - now.max).len() < 0.3, "{was:?} {now:?}");
+        // and then it grows to the right and down only
+        if let crate::model::ShapeKind::Text { text, .. } = &mut s.kind {
+            text.push_str(" and more\nand a third");
+        }
+        let grown = s.bbox();
+        assert!((grown.min.x - now.min.x).abs() < 0.5 && (grown.max.y - now.max.y).abs() < 0.3 && grown.max.x > now.max.x + 10.0 && grown.min.y < now.min.y - 5.0, "{now:?} {grown:?}");
     }
 }

@@ -523,6 +523,30 @@ impl TextFlow {
     }
 }
 
+/// Which side of a text stays put when its words change, and where its lines line up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TextSide {
+    Start,
+    #[default]
+    Middle,
+    End,
+}
+
+impl TextSide {
+    pub const ALL: [TextSide; 3] = [TextSide::Start, TextSide::Middle, TextSide::End];
+    /// LightBurn's number for it (`Ah`: 0 left; `Av`: 0 top).
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+    pub fn from_code(c: f64) -> TextSide {
+        match c as i64 {
+            0 => TextSide::Start,
+            2 => TextSide::End,
+            _ => TextSide::Middle,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TextCase {
     #[default]
@@ -627,6 +651,13 @@ pub struct TextStyle {
     pub weld: bool,
     /// Extra space between letters in mm (LightBurn `LS`).
     pub letter_spacing: f64,
+    /// Extra space between lines in mm (LightBurn `LnS`).
+    pub line_spacing: f64,
+    /// Left, middle or right (LightBurn `Ah`).
+    pub side: TextSide,
+    /// Top, middle or bottom (LightBurn `Av`). `None`: the first line's letters stand on the text's own zero, as
+    /// every text did before this could be chosen.
+    pub level: Option<TextSide>,
     /// Fill in placeholders (%0, {Name}, {serial}…) from the variable text data (saved as `BcVar`).
     pub variable: bool,
     /// Across, or up and down (a text on a curve is always across).
@@ -676,6 +707,21 @@ pub fn new_id() -> u64 {
 }
 
 impl Shape {
+    /// Line a text up differently. It stays where it is on the bed: what changes is how its lines line up, and
+    /// which side stays put from now on.
+    pub fn align_text(&mut self, side: TextSide, level: Option<TextSide>) {
+        let before = self.bbox();
+        if let ShapeKind::Text { style, backup, .. } = &mut self.kind {
+            (style.side, style.level) = (side, level);
+            *backup = None;
+        }
+        let after = self.bbox();
+        if !before.is_empty() && !after.is_empty() {
+            let d = before.center() - after.center();
+            self.xform = self.xform.then(Xform::translate(d.x, d.y));
+        }
+    }
+
     pub fn new(kind: ShapeKind, xform: Xform, layer: usize) -> Shape {
         Shape { id: new_id(), kind, xform, layer, locked: false, name: String::new(), extra_attrs: Vec::new(), tabs: Vec::new(), starts: Vec::new(), cut: CutOverride::default() }
     }

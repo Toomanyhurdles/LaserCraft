@@ -776,6 +776,7 @@ fn properties(ui: &mut Ui, app: &mut App) {
             }
         });
     });
+    let mut realign = None;
     match &mut kind {
         ShapeKind::Rect { cr, w, h } => {
             ui.horizontal(|ui| {
@@ -904,6 +905,20 @@ fn properties(ui: &mut Ui, app: &mut App) {
                 ui.end_row();
                 ui.label("Letter spacing");
                 redraw |= ui.add(u.len(&mut style.letter_spacing, -50.0, 200.0, 0.1)).changed();
+                ui.end_row();
+                ui.label("Line spacing");
+                redraw |= ui.add_enabled(style.path.is_none(), u.len(&mut style.line_spacing, -200.0, 200.0, 0.1)).on_hover_text("Extra space between lines. Less than zero brings them closer").changed();
+                ui.end_row();
+                ui.label("Line up");
+                ui.add_enabled_ui(style.path.is_none() && style.flow != crate::model::TextFlow::Stacked, |ui| {
+                    ui.horizontal(|ui| {
+                        let (mut s, mut l) = (style.side, style.level);
+                        align_buttons(ui, &mut s, &mut l);
+                        if (s, l) != (style.side, style.level) {
+                            realign = Some((s, l));
+                        }
+                    });
+                });
                 ui.end_row();
                 ui.label("Case");
                 egui::ComboBox::from_id_salt("textcase").selected_text(style.case.label()).show_ui(ui, |ui| {
@@ -1074,6 +1089,11 @@ fn properties(ui: &mut Ui, app: &mut App) {
             app.canvas.prop_drag = true;
         }
         app.doc.shapes[i].kind = kind;
+        app.touch();
+    }
+    if let Some((side, level)) = realign {
+        app.checkpoint();
+        app.doc.shapes[i].align_text(side, level);
         app.touch();
     }
     if layer != app.doc.shapes[i].layer {
@@ -1852,6 +1872,60 @@ fn num_field(ui: &mut Ui, id: &str, v: &mut f64, step: f64, suffix: &str, min: O
 }
 
 /// The vertical text button: a small menu with the ways a text can run.
+pub fn align_buttons(ui: &mut Ui, side: &mut crate::model::TextSide, level: &mut Option<crate::model::TextSide>) {
+    use crate::model::TextSide;
+    let col = theme::colors(ui.visuals().dark_mode);
+    let mut one = |ui: &mut Ui, on: bool, name: &str, tip: &str, draw: &dyn Fn(egui::Rect) -> Vec<[egui::Pos2; 2]>| {
+        let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, name));
+        let edge = if on { Some(theme::ACCENT) } else if resp.hovered() { Some(col.weak) } else { None };
+        if let Some(c) = edge {
+            ui.painter().rect_stroke(r, 4.0, egui::Stroke::new(if on { 1.5 } else { 1.0 }, c), egui::StrokeKind::Inside);
+        }
+        let ink = if ui.is_enabled() { col.text } else { col.weak };
+        for l in draw(r.shrink(5.0)) {
+            ui.painter().line_segment(l, egui::Stroke::new(1.5, ink));
+        }
+        resp.on_hover_text(tip).clicked()
+    };
+    ui.spacing_mut().item_spacing.x = 2.0;
+    for (k, s) in TextSide::ALL.into_iter().enumerate() {
+        let (name, tip) = [("Align left", "Lines start at the left, and the text grows to the right"), ("Align middle", "Lines are centered, and the text grows to both sides"), ("Align right", "Lines end at the right, and the text grows to the left")][k];
+        let bars = |r: egui::Rect| {
+            [1.0, 0.55, 0.8]
+                .iter()
+                .enumerate()
+                .map(|(i, w)| {
+                    let (y, x) = (r.top() + r.height() * (i as f32 * 0.42 + 0.08), r.left() + r.width() * (1.0 - w) * k as f32 / 2.0);
+                    [egui::pos2(x, y), egui::pos2(x + r.width() * w, y)]
+                })
+                .collect()
+        };
+        if one(ui, *side == s, name, tip, &bars) {
+            *side = s;
+        }
+    }
+    ui.add_space(6.0);
+    for (k, s) in TextSide::ALL.into_iter().enumerate() {
+        let (name, tip) = [("Align top", "The top stays put when lines are added"), ("Align center height", "The middle stays put when lines are added"), ("Align bottom", "The bottom stays put when lines are added")][k];
+        // a line, and the text against it
+        let bars = |r: egui::Rect| {
+            let y = r.top() + r.height() * k as f32 / 2.0;
+            let (t, b) = match k {
+                0 => (r.top() + 3.0, r.bottom()),
+                1 => (r.top() + 1.0, r.bottom() - 1.0),
+                _ => (r.top(), r.bottom() - 3.0),
+            };
+            vec![[egui::pos2(r.left(), y), egui::pos2(r.right(), y)], [egui::pos2(r.left() + r.width() * 0.3, t), egui::pos2(r.left() + r.width() * 0.3, b)], [egui::pos2(r.left() + r.width() * 0.7, t), egui::pos2(r.left() + r.width() * 0.7, b)]]
+        };
+        if one(ui, *level == Some(s), name, tip, &bars) {
+            // pressed again: as it was before it could be chosen
+            *level = if *level == Some(s) { None } else { Some(s) };
+        }
+    }
+}
+
+/// Vertical text: stacked letters, or the text on its side.
 pub fn flow_button(ui: &mut Ui, flow: &mut crate::model::TextFlow) {
     use crate::model::TextFlow;
     let on = *flow != TextFlow::Across;

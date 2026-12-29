@@ -312,7 +312,7 @@ fn parse_path_data(n: &Node, shared: &mut Shared) -> Option<PathData> {
     Some(PathData { verts, prims })
 }
 
-const KNOWN_ATTRS: &[&str] = &["Type", "CutIndex", "Locked", "W", "H", "Cr", "Rx", "Ry", "N", "Str", "Font", "Data", "File", "VertID", "PrimID", "Gamma", "Contrast", "Brightness", "Name", "HasBackupPath", "ForceCase", "Weld", "LS", "BcCase", "BcTabs", "LcStarts", "BcDither", "BcInvert", "BcHalftone", "BcSlices", "BcCut", "BcTextPath", "BcWarp", "LcFlow"];
+const KNOWN_ATTRS: &[&str] = &["Type", "CutIndex", "Locked", "W", "H", "Cr", "Rx", "Ry", "N", "Str", "Font", "Data", "File", "VertID", "PrimID", "Gamma", "Contrast", "Brightness", "Name", "HasBackupPath", "ForceCase", "Weld", "LS", "LnS", "Ah", "Av", "BcCase", "BcTabs", "LcStarts", "BcDither", "BcInvert", "BcHalftone", "BcSlices", "BcCut", "BcTextPath", "BcWarp", "LcFlow"];
 
 fn parse_shape(n: &Node, shared: &mut Shared, warnings: &mut Vec<String>) -> Option<Shape> {
     let ty = n.attr("Type").unwrap_or("Path");
@@ -362,7 +362,7 @@ fn parse_shape(n: &Node, shared: &mut Shared, warnings: &mut Vec<String>) -> Opt
             };
             let path = n.attr("BcTextPath").and_then(|t| serde_json::from_str::<TextPath>(t).ok()).and_then(|t| t.sanitized());
             let warp = n.attr("BcWarp").and_then(|t| serde_json::from_str::<crate::warp::Warp>(t).ok()).and_then(|w| w.sanitized());
-            let style = TextStyle { case, weld: n.attr_bool("Weld").unwrap_or(false), letter_spacing: f("LS", 0.0), variable: n.attr_bool("BcVar").unwrap_or(false), flow: n.attr("LcFlow").map(TextFlow::from_id).unwrap_or_default(), path, warp };
+            let style = TextStyle { case, weld: n.attr_bool("Weld").unwrap_or(false), letter_spacing: f("LS", 0.0), line_spacing: f("LnS", 0.0), side: n.attr_f64("Ah").map(TextSide::from_code).unwrap_or_default(), level: n.attr_f64("Av").map(TextSide::from_code), variable: n.attr_bool("BcVar").unwrap_or(false), flow: n.attr("LcFlow").map(TextFlow::from_id).unwrap_or_default(), path, warp };
             ShapeKind::Text { text: n.attr("Str").unwrap_or("").to_string(), font: n.attr("Font").unwrap_or("").to_string(), height: f("H", 10.0), style, backup }
         }
         "Bitmap" => {
@@ -511,10 +511,15 @@ fn shape_node(s: &Shape) -> Node {
                 .set("Str", text.clone())
                 .set("H", fmt_num(*height))
                 .set("LS", fmt_num(style.letter_spacing))
+                .set("LnS", fmt_num(style.line_spacing))
+                .set("Ah", style.side.code().to_string())
                 .set("ForceCase", if style.case == TextCase::Upper { "1" } else { "0" })
                 .set("BcCase", style.case.code().to_string())
                 .set("Weld", if style.weld { "1" } else { "0" })
                 .set("HasBackupPath", "1");
+            if let Some(l) = style.level {
+                n.set("Av", l.code().to_string());
+            }
             if style.variable {
                 n.set("BcVar", "1");
             }
