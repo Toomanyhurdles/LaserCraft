@@ -900,6 +900,8 @@ pub struct Document {
     pub board: usize,
     /// The shared layer settings, while the selected artboard's own ones are in `cuts`.
     pub shared: Vec<CutSetting>,
+    /// Only for a job being made: burn just these places (see recut.rs). Never saved.
+    pub recut: Option<crate::recut::Recut>,
 }
 
 impl Default for Document {
@@ -922,6 +924,7 @@ impl Default for Document {
             from_lbrn: false,
             boards: Vec::new(),
             board: 0,
+            recut: None,
             shared: Vec::new(),
         }
     }

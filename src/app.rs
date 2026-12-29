@@ -53,6 +53,9 @@ pub struct ToolOpts {
     pub wand_refine: crate::wand::Refine,
     pub sel_mode: crate::wand::SelMode,
     pub lasso_magnetic: bool,
+    /// Mark to Recut: how wide the brush is, in points on the screen, and whether it wipes.
+    pub mark_brush: f32,
+    pub mark_wipe: bool,
 }
 
 impl Default for ToolOpts {
@@ -73,6 +76,8 @@ impl Default for ToolOpts {
             wand_refine: Default::default(),
             sel_mode: Default::default(),
             lasso_magnetic: true,
+            mark_brush: 22.0,
+            mark_wipe: false,
         }
     }
 }
@@ -118,6 +123,7 @@ pub enum Tool {
     Warp,
     Position,
     StartPoint,
+    Recut,
 }
 
 impl Tool {
@@ -146,6 +152,7 @@ impl Tool {
             Tool::Warp => Action::ToolWarp,
             Tool::Position => Action::ToolPosition,
             Tool::StartPoint => Action::ToolStartPoint,
+            Tool::Recut => Action::ToolRecut,
         }
     }
     pub fn hint(self) -> &'static str {
@@ -158,6 +165,7 @@ impl Tool {
             Tool::Warp => "Choose a warp above, drag the handles to shape it, then Apply · Esc or another tool cancels",
             Tool::Tabs => "Click on an outline to add a tab · click a tab to remove it · set the tab width in the layer's settings",
             Tool::Position => "Click on the bed: the laser head goes there, with the laser off",
+            Tool::Recut => "Paint over the places that weren't cut through, then press Recut · hold Alt to erase",
             Tool::StartPoint => "Click a corner or point of a closed shape: the laser starts cutting it there",
             Tool::Rect => "Drag to draw · Shift = square · Ctrl = from center",
             Tool::Ellipse => "Drag to draw · Shift = circle · Ctrl = from center",
@@ -449,6 +457,13 @@ pub struct App {
     pub materials_dirty: bool,
     pub save_material: Option<crate::matwin::SaveMaterial>,
     pub win_nest: bool,
+    /// How many parts the selection makes: (what it was counted for, the number).
+    pub nest_count: Option<((u64, usize, u64, bool, bool), usize)>,
+    /// The question before a recut.
+    pub win_recut: bool,
+    /// The job being made is a recut: only the marked places.
+    pub recutting: bool,
+    pub recut_plan: Option<crate::recut::Plan>,
     /// A nest being worked out.
     pub nest_job: Option<crate::nest::running::Running>,
     /// The nest result being previewed, and the document revision it was made for.
@@ -636,6 +651,10 @@ impl App {
             materials_dirty: false,
             save_material: None,
             win_nest: false,
+            win_recut: false,
+            nest_count: None,
+            recutting: false,
+            recut_plan: None,
             rename: None,
             rename_click: None,
             autosave: crate::autosave::Autosave::new(crate::autosave::Store::none()),
@@ -1539,6 +1558,10 @@ impl App {
     }
 
     pub fn advance_variable_text(&mut self, now: f64) {
+        if self.recutting {
+            // the same sheet again: the same row
+            return;
+        }
         let has = self.doc.shapes.iter().any(|s| matches!(&s.kind, ShapeKind::Text { style, .. } if style.variable));
         if !has || !self.doc.vartext.advance {
             return;
@@ -2341,6 +2364,7 @@ impl App {
                 }
                 self.toast(format!("Job started — about {}", fmt_time(job.seconds)), now);
                 self.work.board = self.active_board_id();
+                self.work.recut = false;
                 self.job_started = Some(now);
                 self.job_estimate = job.seconds;
                 self.job_finished_after = None;
@@ -2367,6 +2391,18 @@ impl App {
             Action::ToolTabs => self.set_tool(Tool::Tabs),
             Action::ToolPosition => self.set_tool(Tool::Position),
             Action::ToolStartPoint => self.set_tool(Tool::StartPoint),
+            Action::ToolRecut => self.set_tool(Tool::Recut),
+            Action::LaserRecut => match self.why_no_recut() {
+                Some(why) => {
+                    if self.marks().is_empty() {
+                        self.set_tool(Tool::Recut);
+                        self.toast(why, now);
+                    } else {
+                        self.error(why, now);
+                    }
+                }
+                None => self.win_recut = true,
+            },
             Action::ToolWarp => {
                 if self.sel.is_empty() {
                     self.error("Select the shapes to warp first.", now);

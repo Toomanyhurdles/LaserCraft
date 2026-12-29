@@ -32,7 +32,7 @@ pub fn small_icon_button(ui: &mut Ui, app: &App, a: Action, size: f32) -> bool {
 
 /// Does this tool have an options bar?
 pub fn has_options(tool: Tool) -> bool {
-    matches!(tool, Tool::Rect | Tool::Polygon | Tool::Star | Tool::Arc | Tool::Fillet | Tool::Wand | Tool::Lasso | Tool::Nodes | Tool::Line | Tool::Pen | Tool::Trim | Tool::Relate | Tool::MirrorLine | Tool::Warp)
+    matches!(tool, Tool::Rect | Tool::Polygon | Tool::Star | Tool::Arc | Tool::Fillet | Tool::Wand | Tool::Lasso | Tool::Nodes | Tool::Line | Tool::Pen | Tool::Trim | Tool::Relate | Tool::MirrorLine | Tool::Warp | Tool::Recut)
 }
 
 /// Options for the active tool, in a slim bar under the toolbars.
@@ -220,6 +220,12 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
             }
             Tool::Trim => {
                 ui.label(egui::RichText::new("The red piece is what will be removed").color(c.weak).size(11.0));
+            }
+            Tool::Recut => {
+                if crate::recut::options(ui, app) {
+                    let ctx = ui.ctx().clone();
+                    app.run(Action::LaserRecut, &ctx);
+                }
             }
             Tool::Warp => {
                 use crate::warp::WarpKind;

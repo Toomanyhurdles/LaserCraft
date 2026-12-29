@@ -146,6 +146,11 @@ fn board_json(b: &crate::boards::Artboard) -> Value {
     if let Some(own) = &b.own {
         m["own_layers"] = Value::Array(own.iter().map(cut_json).collect());
     }
+    if !b.marks.is_empty() {
+        // places to cut again: outlines, x and y one after the other
+        let r = |v: f64| (v * 1e4).round() / 1e4;
+        m["recut_marks"] = Value::Array(b.marks.iter().map(|l| Value::Array(l.iter().flat_map(|p| [json!(r(p.x)), json!(r(p.y))]).collect())).collect());
+    }
     m
 }
 
@@ -453,6 +458,15 @@ fn board_from(m: &Map<String, Value>, i: usize) -> crate::boards::Artboard {
         }
         cuts.sort_by_key(|c| c.index);
         a.own = Some(cuts);
+    }
+    if let Some(Value::Array(l)) = m.get("recut_marks") {
+        a.marks = l
+            .iter()
+            .filter_map(|v| v.as_array())
+            .take(10_000)
+            .map(|v| v.chunks_exact(2).filter_map(|c| Some(p2(c[0].as_f64()?.clamp(-1e6, 1e6), c[1].as_f64()?.clamp(-1e6, 1e6)))).collect::<Vec<P2>>())
+            .filter(|l| l.len() > 3 && is_closed(l))
+            .collect();
     }
     a
 }

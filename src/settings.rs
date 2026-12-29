@@ -157,6 +157,8 @@ pub struct Settings {
     pub check_updates: bool,
     /// Nest options (spacing, margin, rotations…).
     pub nest: crate::nest::NestSettings,
+    /// How marked places are cut again (passes, speed, power).
+    pub recut: crate::recut::How,
     /// Start from (absolute / user origin / current position), the job's anchor point and the user origin.
     pub job_start: crate::gcode::JobStart,
     /// How many Colony tiles this user has made (the next one is "Ant #count+1").
@@ -247,6 +249,7 @@ impl Default for Settings {
             camera: Default::default(),
             check_updates: true,
             nest: Default::default(),
+            recut: Default::default(),
             job_start: Default::default(),
             colony_count: 0,
             selection_cad_style: true,

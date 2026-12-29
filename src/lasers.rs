@@ -15,6 +15,8 @@ const MAX_MOVE_SPEED: f64 = 300.0;
 pub struct Work {
     /// The artboard being burned (its id), to mark it done.
     pub board: Option<u64>,
+    /// The job is a recut of marked places.
+    pub recut: bool,
     /// How much of the job has been sent (done, all).
     pub sending: Option<(usize, usize)>,
     /// Files in the Ruida's memory, once they've been read.
@@ -242,6 +244,7 @@ impl App {
         let pieces = ruida::pieces(&cmds);
         self.work.sending = Some((0, pieces.len()));
         self.work.board = self.active_board_id();
+        self.work.recut = false;
         self.ruida(ruida::Do::Run(pieces));
         self.job_started = None;
         self.job_finished_after = None;
@@ -276,6 +279,7 @@ impl App {
 
     pub fn run_file(&mut self, n: usize) {
         self.work.board = None;
+        self.work.recut = false;
         self.job_estimate = 0.0;
         self.job_finished_after = None;
         self.ruida(ruida::Do::RunFile(n));
@@ -411,6 +415,10 @@ impl App {
     fn job_ended(&mut self, seconds: f64, ok: bool, now: f64) {
         self.job_finished_after = Some(seconds);
         let board = self.work.board.take();
+        if std::mem::take(&mut self.work.recut) {
+            self.toast("The recut is finished. Check the sheet. The marks stay until you clear them, so you can cut there again.", now);
+            return;
+        }
         if let (Some(id), true) = (board, ok) {
             self.board_burned(id, now);
         } else {

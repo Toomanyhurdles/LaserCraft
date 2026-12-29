@@ -300,15 +300,15 @@ fn solve(job: &Job, stop: &AtomicBool, progress: &dyn Fn(Progress)) -> Option<Ne
     let container = || pack::sheet(ground.min.x as f32, ground.min.y as f32, ground.max.x as f32, ground.max.y as f32);
     let near = (job.near.0 as f32, job.near.1 as f32);
     let mut out: Vec<Placement> = Vec::new();
-    let (mut used, mut sheets, mut attempts) = (0.0, 0usize, 0usize);
+    let (mut used, mut sheets) = (0.0, 0usize);
     let mut partial = false;
     let mut too_big = vec![false; parts.len()];
     while sheets < job.max_sheets && (set.fill || !todo.is_empty()) && !(sheets > 0 && stopped()) {
         let first = sheets == 0;
         let room = if first { ground.usable.0 } else { ground.usable.1 };
         let empty = || Some(Sheet::new(container()?, if first { &ground.taken } else { &[] }, near, pool.clone(), 0x9E37_79B9 + sheets as u64));
-        let tell = |n: usize, attempts: usize| {
-            progress(Progress { preparing: None, placed: if set.fill { 1000 } else { ((total - n) * 1000 / total.max(1)) as u32 }, attempts: attempts as u32, sheet: sheets as u32 + 1 })
+        let tell = |n: usize| {
+            progress(Progress { preparing: None, placed: if set.fill { 1000 } else { ((total - n) * 1000 / total.max(1)) as u32 }, sheet: sheets as u32 + 1 })
         };
         // 1. lay the parts down one by one, in a few ways, and go on with the best of them
         let more = (job.max_sheets - sheets) as f64;
@@ -336,7 +336,7 @@ fn solve(job: &Job, stop: &AtomicBool, progress: &dyn Fn(Progress)) -> Option<Ne
                             full[i] = true;
                         }
                     }
-                    tell(0, attempts);
+                    tell(0);
                 }
             } else {
                 for &(i, c) in &todo {
@@ -348,11 +348,10 @@ fn solve(job: &Job, stop: &AtomicBool, progress: &dyn Fn(Progress)) -> Option<Ne
                         l.rest.push((i, c));
                     }
                     if n == 0 {
-                        tell(l.rest.len(), attempts);
+                        tell(l.rest.len());
                     }
                 }
             }
-            attempts += 1;
             l.length = sheet.length();
             l.sheet = Some(sheet);
             if best.as_ref().is_none_or(|b| (l.filled, -l.length) > (b.filled, -b.length)) {
@@ -381,7 +380,6 @@ fn solve(job: &Job, stop: &AtomicBool, progress: &dyn Fn(Progress)) -> Option<Ne
                     continue;
                 }
                 tried = true;
-                attempts += 1;
                 if sheet.squeeze(&parts[i].item, Effort { no_gain: 25 + 25 * misses[i], strikes: 1 + misses[i] / 2 }, &halt) {
                     filled += parts[i].grown;
                     match at {
@@ -391,14 +389,14 @@ fn solve(job: &Job, stop: &AtomicBool, progress: &dyn Fn(Progress)) -> Option<Ne
                             next_copy[i] += 1;
                         }
                     }
-                    tell(todo.len(), attempts);
+                    tell(todo.len());
                     continue 'more;
                 }
                 misses[i] += 1;
                 if halt() {
                     break 'more;
                 }
-                tell(todo.len(), attempts);
+                tell(todo.len());
             }
             if !tried {
                 break;
@@ -428,7 +426,6 @@ fn solve(job: &Job, stop: &AtomicBool, progress: &dyn Fn(Progress)) -> Option<Ne
             while !halt() && rounds < 8 {
                 let len = sheet.length();
                 let to = len * (1.0 - step);
-                attempts += 1;
                 if to > least_len && sheet.shorten(to, fails % 3 == 2, Effort { no_gain: 30 + 20 * rounds, strikes: 1 + rounds / 2 }, &halt) {
                     fails = 0;
                 } else {
@@ -439,7 +436,7 @@ fn solve(job: &Job, stop: &AtomicBool, progress: &dyn Fn(Progress)) -> Option<Ne
                         rounds += 1;
                     }
                 }
-                tell(0, attempts);
+                tell(0);
             }
         }
         // 4. write it down
@@ -463,7 +460,7 @@ fn solve(job: &Job, stop: &AtomicBool, progress: &dyn Fn(Progress)) -> Option<Ne
     let area = BBox::from_points(job.sheet.iter().flatten());
     let sheet_area = if set.sheet == SheetChoice::WorkArea { area.width() * area.height() } else { to_multipolygon(&job.sheet).unsigned_area() };
     let last = out.iter().map(|p| p.sheet + 1).max().unwrap_or(1);
-    Some(NestResult { parts: job.parts.iter().map(|p| p.0.clone()).collect(), placed: out, not_placed: todo.len(), used_area: used, sheet_area, sheets: last, attempts, partial })
+    Some(NestResult { parts: job.parts.iter().map(|p| p.0.clone()).collect(), placed: out, not_placed: todo.len(), used_area: used, sheet_area, sheets: last, partial })
 }
 
 fn sheet_is_wide(g: &Ground) -> bool {

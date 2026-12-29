@@ -184,6 +184,9 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Do(Action::LaserPause),
             Do(Action::LaserStop),
             Line,
+            Do(Action::ToolRecut),
+            Do(Action::LaserRecut),
+            Line,
             Do(Action::LaserSend),
             Do(Action::LaserFiles),
             Line,
@@ -274,6 +277,7 @@ const DRAW_TOOLS: &[Action] = &[
     Action::ToolNodes,
     Action::ToolTrim,
     Action::ToolTabs,
+    Action::ToolRecut,
     Action::ToolText,
     Action::ToolMeasure,
 ];

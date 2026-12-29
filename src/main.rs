@@ -46,6 +46,7 @@ mod panels;
 mod pdf;
 mod platform;
 mod raster;
+mod recut;
 mod relations;
 mod ruida;
 mod lasers;
@@ -141,6 +142,7 @@ impl Root {
                     "fillet" => Some(app::Tool::Fillet),
                     "arc" => Some(app::Tool::Arc),
                     "tabs" => Some(app::Tool::Tabs),
+                    "recut" => Some(app::Tool::Recut),
                     _ => None,
                 };
                 if let Some(tool) = tool {
@@ -257,6 +259,56 @@ impl Root {
                     app.sel.clear();
                     app.top_tab = app::SideTab::Boards;
                     app.zoom_to_fit_all();
+                }
+                // places marked to be cut again: the brush, and the question before the recut
+                "recut" | "recutask" => {
+                    app.keep_boards();
+                    app.doc = model::Document::default();
+                    app.keep_boards();
+                    let b = app.board_rect();
+                    app.doc.cuts = vec![model::CutSetting { speed: 20.0, max_power: 60.0, ..model::CutSetting::new(1) }];
+                    for i in 0..8 {
+                        let at = b.min + geom::p2(b.width() * (0.14 + 0.24 * (i % 4) as f64), b.height() * (0.3 + 0.4 * (i / 4) as f64));
+                        let kind = if i % 3 == 1 { model::ShapeKind::Ellipse { rx: b.width() * 0.09, ry: b.width() * 0.09 } } else { model::ShapeKind::Rect { w: b.width() * 0.18, h: b.height() * 0.28, cr: b.width() * 0.02 } };
+                        app.doc.shapes.push(model::Shape::new(kind, geom::Xform::translate(at.x, at.y), 1));
+                    }
+                    let r = b.width() * 0.012;
+                    let q = |x: f64, y: f64| b.min + geom::p2(b.width() * x, b.height() * y);
+                    app.paint_marks(&[q(0.05, 0.36), q(0.05, 0.25), q(0.07, 0.17)], r, false);
+                    app.paint_marks(&[q(0.42, 0.44), q(0.46, 0.42)], r, false);
+                    app.paint_marks(&[q(0.62, 0.84), q(0.71, 0.84), q(0.71, 0.7)], r, false);
+                    app.sel.clear();
+                    app.tool = app::Tool::Recut;
+                    app.open_panel(app::SideTab::Laser);
+                    app.win_recut = t_is(&app, "recutask");
+                }
+                // many parts nested over several artboards, before Apply
+                "nestmany" => {
+                    app.doc = model::Document::default();
+                    app.keep_boards();
+                    let b = app.board_rect();
+                    app.doc.cuts = vec![model::CutSetting::new(1)];
+                    let k = b.width() / 900.0;
+                    let poly = |v: &[(f64, f64)]| model::ShapeKind::Path(model::PathData::polyline(&v.iter().map(|p| geom::p2(p.0 * k, p.1 * k)).collect::<Vec<_>>(), true));
+                    let kinds = [
+                        poly(&[(0.0, 0.0), (240.0, 0.0), (240.0, 60.0), (60.0, 60.0), (60.0, 180.0), (0.0, 180.0)]),
+                        poly(&[(0.0, 0.0), (220.0, 0.0), (40.0, 160.0)]),
+                        poly(&[(0.0, 0.0), (200.0, 0.0), (200.0, 50.0), (50.0, 50.0), (50.0, 150.0), (200.0, 150.0), (200.0, 200.0), (0.0, 200.0)]),
+                        model::ShapeKind::Ellipse { rx: 60.0 * k, ry: 60.0 * k },
+                        model::ShapeKind::Rect { w: 260.0 * k, h: 90.0 * k, cr: 0.0 },
+                    ];
+                    for i in 0..45 {
+                        app.doc.shapes.push(model::Shape::new(kinds[i % 5].clone(), geom::Xform::translate(b.min.x + (30.0 + 13.0 * i as f64) * k, b.min.y + 120.0 * k), 1));
+                    }
+                    app.sel = (0..45).collect();
+                    app.win_nest = true;
+                    let set = nest::NestSettings { time_limit: 4.0, together: false, rotations: nest::Rotations::Every, step: 45.0, ..Default::default() };
+                    app.settings.nest = set.clone();
+                    if let Ok(job) = nest::prepare_on(&app.doc, &app.sel, app.board_rect(), app.settings.device.origin, &set) {
+                        let r = nest::run(&job, &std::sync::atomic::AtomicBool::new(false), &|_| {});
+                        app.canvas.pending_fit = Some(nest::boards_for(&app.doc, r.sheets).1.iter().fold(geom::BBox::EMPTY, |x, b| x.union(&b.rect())));
+                        app.nest_result = Some((r, app.rev));
+                    }
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 "update" => {
@@ -698,6 +750,10 @@ impl eframe::App for Root {
         if let Some(done) = nested {
             app.nest_job = None;
             if app.win_nest {
+                if done.0.sheets > 1 {
+                    // show every sheet it takes
+                    app.canvas.pending_fit = Some(nest::boards_for(&app.doc, done.0.sheets).1.iter().fold(geom::BBox::EMPTY, |x, b| x.union(&b.rect())));
+                }
                 app.nest_result = Some(done);
             }
         } else if app.nest_job.is_some() {

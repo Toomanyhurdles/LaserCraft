@@ -27,6 +27,7 @@ pub fn all(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
     update_window(ctx, app);
     crate::boardui::files_window(ctx, app);
     nest(ctx, app);
+    crate::recut::dialog(ctx, app);
     recover(ctx, app);
     export(ctx, app);
     pdf_page(ctx, app);
@@ -1402,15 +1403,30 @@ fn nest(ctx: &Context, app: &mut App) {
     let progress = app.nest_job.as_ref().map(|j| (j.progress(), j.stopping()));
     let stale = app.nest_result.as_ref().map(|(_, rev)| *rev != app.rev).unwrap_or(false);
     let n_sel = app.sel.len();
-    egui::Window::new("Nest").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(440.0).show(ctx, |ui| {
-        ui.label(RichText::new("Select the shapes to nest. To nest into another shape (an offcut, or a rectangle you drew), select it last and choose \u{201c}Last selected shape\u{201d}.").size(11.5).weak());
+    // (counted once for a selection, not every frame)
+    let key = (app.rev, app.sel.len(), app.sel.iter().fold(0u64, |h, i| h.wrapping_mul(31).wrapping_add(*i as u64)), app.settings.nest.together, app.settings.nest.sheet == SheetChoice::LastSelected);
+    if app.nest_count.as_ref().is_none_or(|(k, _)| *k != key) {
+        let sel = if key.4 && n_sel > 0 { &app.sel[..n_sel - 1] } else { &app.sel[..] };
+        app.nest_count = Some((key, crate::nest::gather(&app.doc, sel, key.3).len()));
+    }
+    let n_parts = app.nest_count.as_ref().map(|c| c.1 + usize::from(key.4 && n_sel > 0));
+    egui::Window::new("Nest").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(440.0).default_height(560.0_f32.min(fit_h(ctx))).show(ctx, |ui| {
+        ui.label(RichText::new("Select the shapes to nest, then press Nest. To nest into another shape (an offcut, or a rectangle you drew), select it last and choose \u{201c}Last selected shape\u{201d}.").size(11.5).weak());
         let s = &mut app.settings.nest;
         egui::Grid::new("nest").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
             ui.label("Sheet");
             ui.horizontal(|ui| {
-                save |= ui.selectable_value(&mut s.sheet, SheetChoice::WorkArea, "Work area").changed();
+                save |= ui.selectable_value(&mut s.sheet, SheetChoice::WorkArea, "This artboard").on_hover_text("Other shapes lying on it stay, and are kept clear").changed();
                 save |= ui.selectable_value(&mut s.sheet, SheetChoice::LastSelected, "Last selected shape").on_hover_text("It stays where it is; its holes are avoided").changed();
             });
+            ui.end_row();
+            ui.label("What doesn't fit");
+            ui.add_enabled_ui(s.sheet == SheetChoice::WorkArea && !s.fill, |ui| {
+                save |= ui.checkbox(&mut s.more_sheets, "Put it on more artboards").on_hover_text("On the empty artboards after this one, of the same size. New ones are added when needed").changed();
+            });
+            ui.end_row();
+            ui.label("Shapes inside others");
+            save |= ui.checkbox(&mut s.together, "Keep them together").on_hover_text("Holes and engraving stay in their place on a panel. Turn this off to nest every shape by itself").changed();
             ui.end_row();
             ui.label("Spacing");
             save |= ui.add(u.len(&mut s.spacing, 0.0, 100.0, 0.1)).on_hover_text("The smallest gap between two parts").changed();
@@ -1426,6 +1442,7 @@ fn nest(ctx: &Context, app: &mut App) {
                 if s.rotations == Rotations::Every {
                     save |= ui.add(crate::settings::num(&mut s.step).range(1.0..=180.0).suffix("°")).changed();
                 }
+                save |= ui.selectable_value(&mut s.rotations, Rotations::Any, "Any").on_hover_text("Any angle at all: best for round and odd shapes. Give it more time").changed();
             });
             ui.end_row();
             ui.label("Mirroring");
@@ -1440,19 +1457,10 @@ fn nest(ctx: &Context, app: &mut App) {
                 save |= ui.checkbox(&mut s.fill, "Fill the sheet with as many as fit").changed();
             });
             ui.end_row();
-            ui.label("Precision");
-            ui.horizontal(|ui| {
-                save |= ui.selectable_value(&mut s.fine, false, "Normal").changed();
-                save |= ui.selectable_value(&mut s.fine, true, "Fine").on_hover_text("Tighter, slower").changed();
-            });
-            ui.end_row();
             ui.label("Time limit");
-            save |= ui.add(crate::settings::num(&mut s.time_limit).range(0.0..=600.0).speed(0.5).suffix(" s")).on_hover_text("Other orders are tried until then; the best layout is kept").changed();
+            save |= ui.add(crate::settings::num(&mut s.time_limit).range(1.0..=600.0).speed(0.5).suffix(" s")).on_hover_text("It looks for a tighter layout until then. More time saves more material").changed();
             ui.end_row();
         });
-        if s.variant_count() > crate::nest::MANY_VARIANTS {
-            ui.colored_label(Color32::from_rgb(230, 150, 60), format!("Each part is tried {} ways: nesting will be slow. Larger rotation steps (or no mirroring) are much quicker.", s.variant_count()));
-        }
         ui.separator();
         if running {
             ui.horizontal(|ui| {
@@ -1462,9 +1470,11 @@ fn nest(ctx: &Context, app: &mut App) {
                 } else if let Some(k) = p.preparing {
                     (k as f32 / 1000.0, "Preparing the shapes…".to_string())
                 } else if app.settings.nest.fill {
-                    (1.0, format!("Filling · {} layout(s) tried", p.attempts))
+                    (1.0, "Filling the sheet\u{2026}".to_string())
+                } else if p.placed >= 1000 {
+                    (1.0, "Everything fits \u{b7} packing it tighter".to_string())
                 } else {
-                    (p.placed as f32 / 1000.0, format!("Layout {} · {}% of the parts placed", p.attempts + 1, p.placed / 10))
+                    (p.placed as f32 / 1000.0, format!("Sheet {} \u{b7} {}% of the parts placed", p.sheet.max(1), p.placed / 10))
                 };
                 ui.add(egui::ProgressBar::new(frac).desired_width(280.0).text(text));
                 stop = ui.add_enabled(!stopping, egui::Button::new("Stop")).on_hover_text("Keep the best layout so far").clicked();
@@ -1472,17 +1482,25 @@ fn nest(ctx: &Context, app: &mut App) {
         } else {
             ui.horizontal(|ui| {
                 start = ui.add_enabled(n_sel > 0, egui::Button::new(RichText::new("Nest").strong())).on_disabled_hover_text("Select the shapes to nest first").clicked();
-                ui.label(RichText::new(format!("{n_sel} shape(s) selected")).weak());
+                let text = match n_parts {
+                    Some(p) if p != n_sel => format!("{n_sel} shapes selected, as {p} part{}", if p == 1 { "" } else { "s" }),
+                    _ => format!("{n_sel} shape{} selected", if n_sel == 1 { "" } else { "s" }),
+                };
+                ui.label(RichText::new(text).weak());
             });
         }
         if let Some((r, _)) = &app.nest_result {
-            let mut text = format!("{} part(s) placed · {:.0}% of the sheet used · best of {} layout(s)", r.placed.len(), r.usage(), r.attempts);
+            let new = crate::nest::boards_for(&app.doc, r.sheets).1.len().saturating_sub(app.doc.boards.len());
+            let mut text = format!("{} part{} on {} sheet{} \u{b7} {:.0}% of the material used", r.placed.len(), if r.placed.len() == 1 { "" } else { "s" }, r.sheets.max(1), if r.sheets > 1 { "s" } else { "" }, r.usage());
+            if new > 0 {
+                text.push_str(&format!(" \u{b7} adds {new} artboard{}", if new == 1 { "" } else { "s" }));
+            }
             if r.not_placed > 0 {
                 text.push_str(&format!(" · {} didn't fit", r.not_placed));
             }
             ui.label(RichText::new(text).strong());
             if r.partial {
-                ui.colored_label(Color32::from_rgb(230, 150, 60), "Time ran out before a whole layout was finished: this one is part-done. Allow more time, larger rotation steps or Normal precision.");
+                ui.colored_label(Color32::from_rgb(230, 150, 60), "It was stopped before every part had a place.");
             }
             if stale {
                 ui.colored_label(Color32::from_rgb(230, 150, 60), "The design changed since: nest again.");
@@ -1517,7 +1535,11 @@ fn nest(ctx: &Context, app: &mut App) {
             let sel = crate::nest::apply(&mut app.doc, &r);
             app.sel = sel;
             app.touch();
-            app.toast(format!("Nested {} part(s)", r.placed.len()), now);
+            if r.sheets > 1 {
+                app.canvas.pending_fit = Some(app.doc.extent());
+            }
+            let n = r.placed.len();
+            app.toast(format!("Nested {n} part{} on {}", if n == 1 { "" } else { "s" }, if r.sheets > 1 { format!("{} artboards", r.sheets) } else { "the artboard".into() }), now);
         }
     }
     if cancel {

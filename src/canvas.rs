@@ -27,6 +27,8 @@ pub enum Drag {
     Measure { start: P2, cur: P2 },
     /// Dragging one of the Warp tool's handles.
     WarpHandle(usize),
+    /// Painting places to cut again (or wiping).
+    Mark { wipe: bool },
     /// Slanting the selection by a side handle (Alt): `horizontal` for the top or bottom handle.
     Skew { anchor: P2, start: P2, horizontal: bool, orig: Vec<(usize, Xform)> },
 }
@@ -639,7 +641,7 @@ pub fn canvas_ui(app: &mut App, ui: &mut Ui) -> Vec<Action> {
     let raw_world = hover.map(|h| tf.w(h));
     app.canvas.hover_world = raw_world;
     let moving_sel = matches!(app.canvas.drag, Some(Drag::Move { .. }));
-    let snaps = !matches!(app.tool, Tool::Select | Tool::Wand | Tool::Lasso | Tool::Trim | Tool::Tabs | Tool::Warp | Tool::Position | Tool::StartPoint) || moving_sel;
+    let snaps = !matches!(app.tool, Tool::Select | Tool::Wand | Tool::Lasso | Tool::Trim | Tool::Tabs | Tool::Warp | Tool::Position | Tool::StartPoint | Tool::Recut) || moving_sel;
     // the point the new segment starts from, for horizontal / vertical / parallel inference
     let anchor = match (&app.canvas.drag, app.tool) {
         (Some(Drag::Create { start, .. }), _) | (Some(Drag::Measure { start, .. }), _) => Some(*start),
@@ -1035,12 +1037,22 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
             *m = true;
         }
     }
+    // while a nest is shown, only the new places of its parts
+    let mut moving = vec![false; app.doc.shapes.len()];
+    if let Some((r, _)) = app.nest_result.as_ref().filter(|(_, rev)| *rev == app.rev) {
+        for i in r.placed.iter().filter_map(|p| r.parts.get(p.part)).flatten() {
+            if let Some(m) = moving.get_mut(*i) {
+                *m = true;
+            }
+        }
+    }
+    let nesting = moving.contains(&true);
     let hidden: std::collections::HashSet<usize> = app.doc.cuts.iter().filter(|c| c.hide).map(|c| c.index).collect();
     for (i, lines) in app.outline_cache.1.iter().enumerate() {
         let selected = sel_mask[i];
         let s = &app.doc.shapes[i];
         let sb = app.bbox_cache.get(i).copied().unwrap_or_else(|| s.bbox());
-        if !sb.intersects(&view_box) {
+        if !sb.intersects(&view_box) || moving.get(i) == Some(&true) {
             continue;
         }
         let hidden = own_hidden.as_ref().and_then(|o| app.doc.board_of(&sb).map(|b| &o[b])).unwrap_or(&hidden);
@@ -1237,7 +1249,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
 
     // selection box + handles
     let sel_box = ops_bbox(app);
-    if !sel_box.is_empty() && app.tool == Tool::Select && !app.preview_on {
+    if !sel_box.is_empty() && app.tool == Tool::Select && !app.preview_on && !nesting {
         let r = Rect::from_two_pos(tf.s(sel_box.min), tf.s(sel_box.max));
         painter.add(EShape::dashed_line(&[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()], Stroke::new(1.0, SELECT), 6.0, 4.0));
         for h in selection_handles(r) {
@@ -1301,6 +1313,21 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
                     painter.text(tf.s(p2(b.center().x, b.max.y)) - vec2(0.0, 8.0), Align2::CENTER_BOTTOM, "Drag a point to convert this shape to a path", FontId::proportional(12.0), ACCENT);
                 }
             }
+        }
+    }
+
+    // places to cut again, and the brush
+    crate::recut::draw(app, &painter, &|p| tf.s(p));
+    if app.tool == Tool::Recut {
+        let wiping = match &app.canvas.drag {
+            Some(Drag::Mark { wipe }) => Some(*wipe),
+            _ => None,
+        };
+        let pts: Vec<Pos2> = if wiping.is_some() { app.canvas.lasso_pts.iter().map(|p| tf.s(*p)).collect() } else { Vec::new() };
+        let wipe = wiping.unwrap_or(app.opts.mark_wipe || ctx.input(|i| i.modifiers.alt));
+        crate::recut::draw_brush(app, &painter, hover, &pts, wipe);
+        if hover.is_some() {
+            ctx.set_cursor_icon(egui::CursorIcon::None);
         }
     }
 
@@ -1681,6 +1708,10 @@ fn start_drag(app: &mut App, press: Pos2, pw: P2, psnap: P2, sel_rect: Option<Re
                 app.canvas.drag = Some(Drag::BoxSelect { start: pw });
             }
         }
+        Tool::Recut => {
+            app.canvas.lasso_pts = vec![pw];
+            app.canvas.drag = Some(Drag::Mark { wipe: app.opts.mark_wipe || mods.alt });
+        }
         Tool::Rect | Tool::Ellipse | Tool::Polygon | Tool::Star => app.canvas.drag = Some(Drag::Create { start: psnap, cur: psnap }),
         Tool::Measure => app.canvas.drag = Some(Drag::Measure { start: psnap, cur: psnap }),
         Tool::Warp => {
@@ -1837,6 +1868,12 @@ fn update_drag(app: &mut App, w: P2, snapped: P2, mods: egui::Modifiers) {
         }
         Some(Drag::Create { start, .. }) => app.canvas.drag = Some(Drag::Create { start, cur: snapped }),
         Some(Drag::Measure { start, .. }) => app.canvas.drag = Some(Drag::Measure { start, cur: snapped }),
+        Some(Drag::Mark { wipe }) => {
+            if app.canvas.lasso_pts.last().is_none_or(|p| p.dist(w) * app.view.zoom > 2.0) {
+                app.canvas.lasso_pts.push(w);
+            }
+            app.canvas.drag = Some(Drag::Mark { wipe });
+        }
         Some(Drag::WarpHandle(i)) => {
             let b = crate::warp::base_box(&app.doc, &app.sel);
             app.warp.set_handle(&b, i, w);
@@ -2021,6 +2058,11 @@ fn finish_drag_inner(app: &mut App, w: P2, mods: egui::Modifiers, zoom: f64) {
                     }
                 }
             }
+        }
+        Some(Drag::Mark { wipe }) => {
+            let pts = std::mem::take(&mut app.canvas.lasso_pts);
+            let r = app.opts.mark_brush as f64 / 2.0 / zoom;
+            app.paint_marks(&pts, r, wipe);
         }
         Some(Drag::Create { start, cur }) => {
             if let Some(s) = creation_shape(app, start, cur, mods) {
@@ -2400,6 +2442,11 @@ fn click(app: &mut App, w: P2, snapped: P2, mods: egui::Modifiers, zoom: f64, no
         Tool::Position => {
             let p = w + app.to_bed();
             app.go_to(p, now);
+            return;
+        }
+        Tool::Recut => {
+            let r = app.opts.mark_brush as f64 / 2.0 / zoom;
+            app.paint_marks(&[w], r, app.opts.mark_wipe || mods.alt);
             return;
         }
         Tool::StartPoint => {
@@ -2823,10 +2870,21 @@ fn draw_nest_preview(app: &App, painter: &egui::Painter, tf: &Tf) {
     let Some((r, _)) = &app.nest_result else { return };
     let fill = ACCENT.gamma_multiply(0.12);
     let stroke = Stroke::new(1.6, ACCENT);
+    // the artboards it takes, new ones too
+    let (sheets, boards) = crate::nest::boards_for(&app.doc, r.sheets);
+    let first = app.doc.active().map(|b| b.at).unwrap_or_default();
+    for b in boards.iter().skip(app.doc.boards.len()) {
+        let q = Rect::from_two_pos(tf.s(b.rect().min), tf.s(b.rect().max));
+        painter.rect_filled(q, 0.0, ACCENT.gamma_multiply(0.05));
+        let c = [q.left_top(), q.right_top(), q.right_bottom(), q.left_bottom(), q.left_top()];
+        painter.extend(egui::Shape::dashed_line(&c, Stroke::new(1.5, ACCENT), 7.0, 5.0));
+        painter.text(q.left_top() + vec2(2.0, -4.0), Align2::LEFT_BOTTOM, format!("{} (new)", b.name), FontId::proportional(12.0), ACCENT);
+    }
     for p in &r.placed {
+        let to = sheets.get(p.sheet).and_then(|i| boards.get(*i)).map(|b| b.at - first).unwrap_or_default();
         let shapes = r.parts.get(p.part).into_iter().flatten().filter_map(|i| app.doc.shapes.get(*i));
         for l in shapes.flat_map(|s| s.world_outline(0.2)) {
-            let pts: Vec<Pos2> = l.iter().map(|q| tf.s(p.delta.apply(*q))).collect();
+            let pts: Vec<Pos2> = l.iter().map(|q| tf.s(p.delta.apply(*q) + to)).collect();
             if pts.len() < 2 {
                 continue;
             }
@@ -3003,7 +3061,7 @@ fn welcome(ui: &mut Ui, app: &App, rect: Rect, run: &mut Vec<Action>) {
 fn draw_guides(app: &App, painter: &egui::Painter, tf: &Tf, active: bool) {
     use crate::snap::PointKind;
     let green = Color32::from_rgb(60, 200, 110);
-    let sketching = !matches!(app.tool, Tool::Select | Tool::Pan | Tool::Wand | Tool::Lasso | Tool::Trim | Tool::Tabs | Tool::Position | Tool::StartPoint | Tool::Warp | Tool::Nodes | Tool::Relate | Tool::Dimension | Tool::MirrorLine) || matches!(app.canvas.drag, Some(Drag::Move { .. }) | Some(Drag::NodeMove { .. }));
+    let sketching = !matches!(app.tool, Tool::Select | Tool::Pan | Tool::Wand | Tool::Lasso | Tool::Trim | Tool::Tabs | Tool::Position | Tool::StartPoint | Tool::Recut | Tool::Warp | Tool::Nodes | Tool::Relate | Tool::Dimension | Tool::MirrorLine) || matches!(app.canvas.drag, Some(Drag::Move { .. }) | Some(Drag::NodeMove { .. }));
     if !sketching {
         return;
     }

@@ -41,11 +41,13 @@ pub struct Artboard {
     /// Its own layer settings instead of the shared ones (empty while it is selected: they're in
     /// `Document::cuts` then).
     pub own: Option<Vec<CutSetting>>,
+    /// Places marked to be cut again: outlines, counted from the artboard's corner (see recut.rs).
+    pub marks: Vec<Vec<P2>>,
 }
 
 impl Artboard {
     pub fn new(name: impl Into<String>, at: P2, w: f64, h: f64) -> Artboard {
-        Artboard { id: new_id(), name: name.into(), at, w, h, fits_bed: true, done: false, own: None }
+        Artboard { id: new_id(), name: name.into(), at, w, h, fits_bed: true, done: false, own: None, marks: Vec::new() }
     }
     pub fn rect(&self) -> BBox {
         BBox { min: self.at, max: self.at + p2(self.w, self.h) }
@@ -270,7 +272,9 @@ impl Document {
         for (i, w, h) in sizes {
             if let Some(b) = self.boards.get_mut(*i) {
                 let part = |k: u8, d: f64| d * k as f64 / 2.0;
-                b.at = b.at - p2(part(home[0], w - b.w), part(home[1], h - b.h));
+                let by = p2(part(home[0], w - b.w), part(home[1], h - b.h));
+                b.at = b.at - by;
+                b.marks.iter_mut().flatten().for_each(|p| *p = *p + by);
                 (b.w, b.h) = (*w, *h);
             }
         }
@@ -366,6 +370,7 @@ impl Document {
             let title = if single { name } else { b.name.as_str() };
             let n = self.add_board(Some(title), b.w, b.h, b.fits_bed);
             self.boards[n].done = b.done;
+            self.boards[n].marks = b.marks.clone();
             self.boards[n].own = clash.then_some(theirs);
             let start = self.shapes.len();
             self.shapes.extend(shapes.into_iter().map(|mut s| {
@@ -449,7 +454,7 @@ impl App {
     /// What the laser is given: the selected artboard's shapes (or the selected ones with Cut Selected Graphics)
     /// lying on the bed, with that artboard's settings.
     pub fn burn_doc(&self) -> Document {
-        let only = self.cut_selected.then_some(self.sel.as_slice());
+        let only = (self.cut_selected && !self.recutting).then_some(self.sel.as_slice());
         if self.doc.boards.is_empty() {
             let mut d = self.doc.clone();
             if let Some(o) = only {
@@ -457,7 +462,9 @@ impl App {
             }
             return d;
         }
-        self.doc.just_board(self.doc.board, only, self.to_bed())
+        let mut d = self.doc.just_board(self.doc.board, only, self.to_bed());
+        self.recut_for(&mut d);
+        d
     }
 
     /// Is there nothing for the laser to do?

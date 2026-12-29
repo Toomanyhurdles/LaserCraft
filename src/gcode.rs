@@ -451,6 +451,8 @@ pub fn anchor_point(b: &BBox, anchor: [u8; 2]) -> P2 {
 }
 
 struct Emitter<'a> {
+    /// Recut: only what lies in these outlines is burned.
+    only: Option<Vec<Vec<P2>>>,
     dev: &'a Device,
     /// The work area in job coordinates, when known (overscan stays inside it).
     bed: Option<BBox>,
@@ -570,7 +572,7 @@ pub fn build_job(doc: &Document, dev: &Device, only: Option<&[usize]>) -> Job {
 
 /// Build the job, placed on the laser as `place` says (Start from).
 pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, place: &Placement) -> Job {
-    let mut em = Emitter { dev, bed: place.bed, frequency: 0.0, pulse_width: None, tab_points: Vec::new(), start_points: Vec::new(), out: String::new(), pos: place.start, scan: false, moves: Vec::new(), cut_len: 0.0, travel_len: 0.0, secs: 0.0, cut_secs: 0.0, travel_secs: 0.0, last_f: -1.0, last_s: -1.0 };
+    let mut em = Emitter { dev, bed: place.bed, only: None, frequency: 0.0, pulse_width: None, tab_points: Vec::new(), start_points: Vec::new(), out: String::new(), pos: place.start, scan: false, moves: Vec::new(), cut_len: 0.0, travel_len: 0.0, secs: 0.0, cut_secs: 0.0, travel_secs: 0.0, last_f: -1.0, last_s: -1.0 };
     em.out.push_str(&format!("; LaserCraft {} - GRBL G-code\n; Device: {} ({} x {} mm)\n", env!("CARGO_PKG_VERSION"), dev.name, dev.width, dev.height));
     // Header: "G00 G17 G40 " (rapid, XY plane, no cutter compensation) + G21 (G20 in inches) + G54,
     // then G90 for absolute coordinates
@@ -607,6 +609,10 @@ pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, pl
         em.out.push_str(&format!("; Start from: the job's anchor point at X{} Y{}\n", f3(t.x), f3(t.y)));
     }
     let moved = Xform::translate(shift.x, shift.y);
+    if let Some(r) = &doc.recut {
+        em.out.push_str("; Recut: only the marked places\n");
+        em.only = Some(r.area.iter().map(|l| l.iter().map(|p| moved.apply(*p)).collect()).collect());
+    }
     for (s, mine) in chosen.iter().zip(per_shape.iter_mut()) {
         for (_, x) in mine.iter_mut() {
             *x = x.then(moved);
@@ -638,6 +644,10 @@ pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, pl
     }
     let mut cuts: Vec<CutSetting> = doc.cuts.iter().filter(|c| c.output).cloned().collect();
     cuts.sort_by_key(|c| (c.priority, c.index));
+    if doc.recut.is_some() {
+        // fills and pictures aren't burned again
+        cuts.retain(|c| matches!(c.mode, CutMode::Line | CutMode::FillLine));
+    }
     for cs in &cuts {
         let on: Vec<&(Shape, Xform)> = leaves.iter().filter(|(s, _)| s.layer == cs.index).collect();
         if on.is_empty() {
@@ -658,7 +668,10 @@ pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, pl
             }
         }
         for (over, on) in &groups {
-            let c = over.apply(cs);
+            let mut c = over.apply(cs);
+            if let Some(r) = &doc.recut {
+                r.how.apply(&mut c);
+            }
             let cs = &c;
             if !over.is_empty() {
                 em.out.push_str(&format!("; {}\n", over.summary()));
@@ -826,7 +839,14 @@ fn emit_lines(em: &mut Emitter, on: &[&(Shape, Xform)], cs: &CutSetting) {
     let inside = if o.inner_first { containment(&lines) } else { vec![Vec::new(); lines.len()] };
     let mine: Vec<P2> = em.tab_points.iter().filter(|(_, ls)| ls.contains(&cs.index)).map(|(p, _)| *p).collect();
     let starts: Vec<P2> = em.start_points.iter().filter(|(_, ls)| ls.contains(&cs.index)).map(|(p, _)| *p).collect();
-    let items = tab_items(lines, cs, &mine, &starts);
+    let mut items = tab_items(lines, cs, &mine, &starts);
+    if let Some(area) = &em.only {
+        for it in &mut items {
+            let all = it.pieces.len();
+            it.pieces = it.pieces.iter().flat_map(|l| crate::recut::inside(l, area)).collect();
+            it.whole_loop &= all == 1 && it.pieces.len() == 1 && is_closed(&it.pieces[0]);
+        }
+    }
     let mut done = vec![false; items.len()];
     let mut slots: Vec<Option<Item>> = items.into_iter().map(Some).collect();
     for _ in 0..slots.len() {

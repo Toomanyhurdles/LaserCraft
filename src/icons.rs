@@ -17,7 +17,7 @@ pub enum Icon {
     Pen, Arc, Star, Trim, Tabs, MaskIn, MaskOut, TestGrid, Materials, TextPath, TextCircle, Warp, Bolden, Stencil, Generators, Fillet, Barcode, NodeSmooth, NodeCorner, NodeLine, NodeCurve, NodeInsert, NodeBreak,
     CircArray, Wand, Lasso, SelOutline, NewTab, DuplicateTab, CloseTab, Dimension,
     Relate, Construction, MirrorLine, PathPattern, AlignPath, Join, Help, Tour, VarText, Camera, Rotary, Nest, PlayPreview,
-    FrameShape, GoOrigin, SendFile, FileList, Position, StartPoint, NewBoard, DuplicateBoard, AddBoards, TidyBoards,
+    FrameShape, GoOrigin, SendFile, FileList, Position, StartPoint, Marker, NewBoard, DuplicateBoard, AddBoards, TidyBoards,
 }
 
 pub struct Pal {
@@ -669,6 +669,14 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, pal: &Pal) {
                 let pts = vec![p(0.1, *y + 0.12), p(0.55, *y + 0.24), p(0.9, *y + 0.1), p(0.45, *y - 0.02)];
                 painter.add(Shape::convex_polygon(pts, if i == 2 { pal.soft } else { Color32::TRANSPARENT }, if i == 2 { ac } else { thin }));
             }
+        }
+        Icon::Marker => {
+            // a cut line with a gap, and a highlighter over the gap
+            line(&[(0.05, 0.86), (0.34, 0.86)], st);
+            line(&[(0.72, 0.86), (0.95, 0.86)], st);
+            line(&[(0.36, 0.86), (0.7, 0.86)], Stroke::new(w * 3.0, pal.accent.gamma_multiply(0.6)));
+            line(&[(0.46, 0.7), (0.38, 0.5), (0.72, 0.1), (0.92, 0.28), (0.6, 0.66), (0.46, 0.7)], st);
+            line(&[(0.38, 0.5), (0.6, 0.66)], st);
         }
         Icon::Tabs => {
             // a square cut with two gaps, and a tab marker in one

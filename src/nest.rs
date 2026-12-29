@@ -113,7 +113,6 @@ pub struct NestResult {
     pub sheet_area: f64,
     /// How many sheets it takes.
     pub sheets: usize,
-    pub attempts: usize,
     /// Time ran out (or Stop was pressed) before even one layout was finished: this one is part-done.
     pub partial: bool,
 }
@@ -354,16 +353,6 @@ struct Part {
     copy: u32,
     variants: std::rc::Rc<Vec<Variant>>,
     area_cells: usize,
-}
-
-/// More ways to turn each part than this makes nesting slow (the window warns).
-pub const MANY_VARIANTS: usize = 24;
-
-impl NestSettings {
-    /// How many rotations and mirrorings each part is tried in.
-    pub fn variant_count(&self) -> usize {
-        self.angles().len() * if self.mirror { 2 } else { 1 }
-    }
 }
 
 /// Every allowed rotation / mirroring of one part. None if stopped part-way.
@@ -673,8 +662,6 @@ pub struct Progress {
     pub preparing: Option<u32>,
     /// Parts placed in the layout being tried, out of the parts to place (0..1000).
     pub placed: u32,
-    /// Layouts finished so far.
-    pub attempts: u32,
     /// The sheet being filled (1, 2, …), when there can be more than one.
     pub sheet: u32,
 }
@@ -751,11 +738,11 @@ impl Nester {
     pub fn progress(&self) -> Progress {
         let total = self.job_parts.len().max(1);
         if self.by_shape.len() < self.job_parts.len() && !self.done {
-            return Progress { preparing: Some((self.by_shape.len() * 1000 / total) as u32), placed: 0, attempts: 0, sheet: 1 };
+            return Progress { preparing: Some((self.by_shape.len() * 1000 / total) as u32), placed: 0, sheet: 1 };
         }
         let placed = self.cur.as_ref().map(|a| a.placed.len()).unwrap_or(0);
         let want = if self.set.fill { placed.max(1) } else { self.parts.len().max(1) };
-        Progress { preparing: None, placed: (placed.min(want) * 1000 / want) as u32, attempts: self.attempts as u32, sheet: 1 }
+        Progress { preparing: None, placed: (placed.min(want) * 1000 / want) as u32, sheet: 1 }
     }
 
     fn new_attempt(&self) -> Attempt {
@@ -889,7 +876,6 @@ impl Nester {
             used_area: area as f64 * self.cell * self.cell,
             sheet_area: self.usable as f64 * self.cell * self.cell,
             placed,
-            attempts: self.attempts,
             partial: self.partial,
         }
     }

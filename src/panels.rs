@@ -1202,6 +1202,16 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         ui.separator();
     }
     let ruida = kind == Controller::Ruida;
+    // places marked to be cut again
+    if !app.marks().is_empty() {
+        let label = match app.recut_plan() {
+            Some(p) if !p.lines.is_empty() => format!("Recut marked places ({})\u{2026}", long_len(app.settings.units, app.recut_plan.as_ref().map(|p| p.length).unwrap_or(0.0))),
+            _ => "Recut marked places\u{2026}".to_string(),
+        };
+        if ui.add(egui::Button::new(RichText::new(label).strong()).min_size(vec2(ui.available_width(), 28.0))).on_hover_text(app.tooltip(Action::LaserRecut)).clicked() {
+            run.push(Action::LaserRecut);
+        }
+    }
     let rows: &[&[Action]] = if ruida {
         &[&[Action::LaserFrame, Action::LaserFrameShape, Action::LaserHome], &[Action::LaserSend, Action::LaserFiles, Action::ExportGcode], &[Action::LaserGoOrigin, Action::ToolPosition]]
     } else if kind.family() == Family::GCode {
@@ -1750,7 +1760,7 @@ fn num_field(ui: &mut Ui, id: &str, v: &mut f64, step: f64, suffix: &str, min: O
 }
 
 /// A long distance (a job's cut length) in the chosen units, whole mm or inches to one decimal.
-fn long_len(u: crate::settings::Units, mm: f64) -> String {
+pub fn long_len(u: crate::settings::Units, mm: f64) -> String {
     match u {
         crate::settings::Units::Mm => format!("{mm:.0} mm"),
         crate::settings::Units::Inch => format!("{:.1} in", mm / 25.4),
