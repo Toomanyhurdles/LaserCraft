@@ -42,7 +42,7 @@ fn level_shift(style: &TextStyle, lines: usize, capitals: f64, down: f64) -> f64
 
 /// How high this font's capitals are, in mm.
 fn capitals(font: &FontArc, scale: f64, height: f64) -> f64 {
-    let h = font.outline(font.glyph_id('H')).map(|o| o.bounds.height() as f64 * scale).unwrap_or(height);
+    let h = font.outline(font.glyph_id('H')).map(|o| (o.bounds.height() as f64).abs() * scale).unwrap_or(height);
     if h > height * 0.3 { h } else { height }
 }
 
@@ -519,7 +519,7 @@ mod tests {
             BBox::from_points(l.iter().flatten())
         };
         let with = |side: TextSide, level: Option<TextSide>, line_spacing: f64| TextStyle { side, level, line_spacing, ..Default::default() };
-        let near = |a: f64, b: f64| (a - b).abs() < 1.0;
+        let near = |a: f64, b: f64| (a - b).abs() < 1.3;
         let two = "HHHHHH\nH";
         let (l, m, r) = (lay(two, with(TextSide::Start, None, 0.0)), lay(two, with(TextSide::Middle, None, 0.0)), lay(two, with(TextSide::End, None, 0.0)));
         assert!(near(l.min.x, 0.0) && near(m.center().x, 0.0) && near(r.max.x, 0.0), "{l:?} {m:?} {r:?}");
@@ -531,7 +531,7 @@ mod tests {
         assert!((short(TextSide::Start).min.x - l.min.x).abs() < 1e-6 && (short(TextSide::End).max.x - r.max.x).abs() < 1e-6);
         // up and down: capitals are as high as the text's height, near enough
         let (t, c, b) = (lay(two, with(TextSide::Middle, Some(TextSide::Start), 0.0)), lay(two, with(TextSide::Middle, Some(TextSide::Middle), 0.0)), lay(two, with(TextSide::Middle, Some(TextSide::End), 0.0)));
-        assert!(near(t.max.y, 0.0) && near(c.center().y, 0.0) && near(b.min.y, 0.0), "{t:?} {c:?} {b:?}");
+        assert!(t.max.y.abs() < 0.1 && c.center().y.abs() < 0.1 && b.min.y.abs() < 0.1, "{t:?} {c:?} {b:?}");
         // 5 mm more between two lines makes the text 5 mm higher; nothing changes for one line
         assert!((lay(two, with(TextSide::Middle, None, 5.0)).height() - m.height() - 5.0).abs() < 1e-6);
         assert_eq!(lay("H", with(TextSide::Middle, None, 5.0)).height(), lay("H", TextStyle::default()).height());

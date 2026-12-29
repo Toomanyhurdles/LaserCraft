@@ -143,6 +143,7 @@ pub const MENUS: &[(&str, &[Item])] = &[
                 &[Do(Action::AlignLeft), Do(Action::AlignVCenter), Do(Action::AlignRight), Line, Do(Action::AlignTop), Do(Action::AlignHCenter), Do(Action::AlignBottom)],
             ),
             Sub("Distribute", &[Do(Action::DistributeH), Do(Action::DistributeV)]),
+            Sub("Dock", &[Do(Action::DockLeft), Do(Action::DockRight), Do(Action::DockUp), Do(Action::DockDown)]),
             Do(Action::PageCenter),
             Do(Action::Nest),
             Line,
@@ -262,6 +263,11 @@ const MAIN_BAR: &[Option<Action>] = &[
     Some(Action::DistributeH),
     Some(Action::DistributeV),
     Some(Action::PageCenter),
+    None,
+    Some(Action::DockLeft),
+    Some(Action::DockRight),
+    Some(Action::DockUp),
+    Some(Action::DockDown),
     None,
     Some(Action::PushFront),
     Some(Action::PushBack),
@@ -458,11 +464,37 @@ pub fn main_toolbar(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
                     if small_icon_button(ui, app, *a, 18.0) {
                         run.push(*a);
                     }
+                    if *a == Action::DockDown {
+                        dock_options(ui, app);
+                    }
                 }
                 None => gap(ui),
             }
         }
     });
+}
+
+/// The small arrow after the Dock buttons.
+fn dock_options(ui: &mut Ui, app: &mut App) {
+    let u = app.settings.units;
+    let mut d = app.settings.dock;
+    let r = ui.add_sized([16.0, 24.0], egui::Button::new(RichText::new("⏷").size(10.0)).frame(false));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Dock options"));
+    egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        ui.label(RichText::new("Dock").strong());
+        ui.checkbox(&mut d.as_group, "Move as group").on_hover_text("All selected parts stop together, as soon as one of them touches something.\nOff: each goes on until it touches something itself");
+        ui.checkbox(&mut d.inner, "Lock inner objects").on_hover_text("What lies inside a part goes along with it: holes stay where they are in their part");
+        ui.horizontal(|ui| {
+            ui.label("Gap");
+            ui.add(u.len(&mut d.gap, 0.0, 1000.0, 0.1)).on_hover_text("Stop this far before touching. Handy for the width of the cut");
+        });
+    });
+    r.on_hover_text("Dock options: move as group, lock inner objects, gap");
+    if d != app.settings.dock {
+        app.settings.dock = d;
+        let now = ui.input(|i| i.time);
+        app.save_settings(now);
+    }
 }
 
 /// The tools down the left side; in two columns when the window is too short for one.

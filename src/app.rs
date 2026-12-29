@@ -900,7 +900,7 @@ impl App {
     pub fn enabled(&self, a: Action) -> bool {
         let has_sel = !self.sel.is_empty();
         match a {
-            Action::Copy | Action::CopyPicture | Action::Cut | Action::Duplicate | Action::Delete | Action::FlipH | Action::FlipV | Action::RotateCW | Action::RotateCCW | Action::PageCenter | Action::PushFront | Action::PushBack | Action::ZoomSelection | Action::GridArray | Action::ConvertToPath | Action::Offset | Action::BreakApart => has_sel,
+            Action::Copy | Action::CopyPicture | Action::Cut | Action::Duplicate | Action::Delete | Action::FlipH | Action::FlipV | Action::RotateCW | Action::RotateCCW | Action::PageCenter | Action::PushFront | Action::PushBack | Action::ZoomSelection | Action::GridArray | Action::ConvertToPath | Action::Offset | Action::BreakApart | Action::DockLeft | Action::DockRight | Action::DockUp | Action::DockDown => has_sel,
             Action::Group | Action::Weld | Action::BoolUnion | Action::BoolSubtract | Action::BoolIntersect | Action::AlignLeft | Action::AlignRight | Action::AlignTop | Action::AlignBottom | Action::AlignHCenter | Action::AlignVCenter => self.sel.len() >= 2,
             Action::DistributeH | Action::DistributeV => self.sel.len() >= 3,
             Action::Ungroup => self.sel.iter().any(|i| matches!(self.doc.shapes.get(*i).map(|s| &s.kind), Some(ShapeKind::Group(_)))),
@@ -2137,6 +2137,17 @@ impl App {
                     _ => ops::Align::VCenter,
                 };
                 ops::align(&mut self.doc, &sel, al);
+            }
+            Action::DockLeft | Action::DockRight | Action::DockUp | Action::DockDown => {
+                let dir = match a {
+                    Action::DockLeft => p2(-1.0, 0.0),
+                    Action::DockRight => p2(1.0, 0.0),
+                    Action::DockUp => p2(0.0, 1.0),
+                    _ => p2(0.0, -1.0),
+                };
+                if let Err(e) = self.dock(dir) {
+                    self.toast(e, now);
+                }
             }
             Action::DistributeH | Action::DistributeV => {
                 self.checkpoint();

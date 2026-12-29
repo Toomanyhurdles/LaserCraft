@@ -8,6 +8,7 @@ pub enum Icon {
     New, Open, Import, Save, SaveAs, Export, Undo, Redo, Copy, Cut, Paste, Duplicate, Delete, SelectAll,
     Select, Pan, Line, Rect, Ellipse, Polygon, Text, Nodes, Measure,
     Group, Ungroup, FlipH, FlipV, RotateCw, RotateCcw, ToPath, Offset, Weld, Union, Subtract, Intersect, BreakApart, Array,
+    DockLeft, DockRight, DockUp, DockDown,
     AlignLeft, AlignRight, AlignTop, AlignBottom, AlignHCenter, AlignVCenter, DistributeH, DistributeV, PageCenter, Front, Back,
     ZoomIn, ZoomOut, ZoomFit, ZoomSel, Filled, Grid, Preview,
     Trace, Mcp, Invert, Reset,
@@ -336,6 +337,22 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, pal: &Pal) {
             rs(rect_at(0.2, a0, 0.42, a1), st);
             rf(rect_at(0.58, b0, 0.8, b1), pal.soft);
             rs(rect_at(0.58, b0, 0.8, b1), st);
+        }
+        Icon::DockLeft | Icon::DockRight | Icon::DockUp | Icon::DockDown => {
+            // a wall, a part, and the way it goes (drawn for the left, then turned)
+            let t = |x: f32, y: f32| match icon {
+                Icon::DockLeft => (x, y),
+                Icon::DockRight => (1.0 - x, y),
+                Icon::DockUp => (y, x),
+                _ => (y, 1.0 - x),
+            };
+            line(&[t(0.1, 0.06), t(0.1, 0.94)], ac);
+            line(&[t(0.5, 0.5), t(0.2, 0.5)], ac);
+            line(&[t(0.32, 0.36), t(0.2, 0.5), t(0.32, 0.64)], ac);
+            let (a, b) = (t(0.54, 0.22), t(0.92, 0.78));
+            let r = rect_at(a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1));
+            rf(r, pal.soft);
+            rs(r, st);
         }
         Icon::DistributeH => {
             line(&[(0.06, 0.1), (0.06, 0.9)], ac);

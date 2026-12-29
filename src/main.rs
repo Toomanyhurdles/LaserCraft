@@ -15,6 +15,7 @@ mod canvas;
 mod dialogs;
 mod dims;
 mod distance;
+mod dock;
 mod dxf;
 mod export;
 mod ezd;

@@ -69,6 +69,10 @@ actions! {
     AlignBottom: "Align Bottom", AlignBottom, "Arrange", "Line up bottom edges", ["Alt+Down"], ["Alt+Down"];
     AlignHCenter: "Align Centers (H)", AlignHCenter, "Arrange", "Line up horizontal centers", ["Alt+PgDown"], ["Alt+PgDown"];
     AlignVCenter: "Align Centers (V)", AlignVCenter, "Arrange", "Line up vertical centers", ["Alt+PgUp"], ["Alt+PgUp"];
+    DockLeft: "Dock Left", DockLeft, "Arrange", "Slide the selection to the left until it touches another part or the edge", [], [];
+    DockRight: "Dock Right", DockRight, "Arrange", "Slide the selection to the right until it touches another part or the edge", [], [];
+    DockUp: "Dock Up", DockUp, "Arrange", "Slide the selection up until it touches another part or the edge", [], [];
+    DockDown: "Dock Down", DockDown, "Arrange", "Slide the selection down until it touches another part or the edge", [], [];
     DistributeH: "Distribute H", DistributeH, "Arrange", "Even horizontal spacing", [], [];
     DistributeV: "Distribute V", DistributeV, "Arrange", "Even vertical spacing", [], [];
     PageCenter: "Center on Artboard", PageCenter, "Arrange", "Move the selection to the middle of the selected artboard", ["P"], ["Shift+C"];

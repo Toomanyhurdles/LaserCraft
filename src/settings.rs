@@ -157,6 +157,8 @@ pub struct Settings {
     pub check_updates: bool,
     /// Nest options (spacing, margin, rotations…).
     pub nest: crate::nest::NestSettings,
+    /// The Dock buttons: together or one by one, with what lies inside, and the gap.
+    pub dock: crate::dock::DockSettings,
     /// How marked places are cut again (passes, speed, power).
     pub recut: crate::recut::How,
     /// Spell check: on or off, the language and the user's own words.
@@ -251,6 +253,7 @@ impl Default for Settings {
             camera: Default::default(),
             check_updates: true,
             nest: Default::default(),
+            dock: Default::default(),
             recut: Default::default(),
             spell: Default::default(),
             job_start: Default::default(),
@@ -331,6 +334,7 @@ impl Settings {
             "camera": serde_json::to_value(&self.camera).unwrap_or(Value::Null),
             "check_updates": self.check_updates,
             "nest": serde_json::to_value(&self.nest).unwrap_or(Value::Null),
+            "dock": serde_json::to_value(self.dock).unwrap_or(Value::Null),
             "recut": serde_json::to_value(self.recut).unwrap_or(Value::Null),
             "spell": serde_json::to_value(&self.spell).unwrap_or(Value::Null),
             "job_start": serde_json::to_value(self.job_start).unwrap_or(Value::Null),
@@ -435,6 +439,9 @@ impl Settings {
         s.colony_count = v.get("colony_count").and_then(|c| c.as_u64()).unwrap_or(0).min(u32::MAX as u64 - 1) as u32;
         if let Some(r) = v.get("recut").and_then(|r| serde_json::from_value::<crate::recut::How>(r.clone()).ok()) {
             s.recut = r.sane();
+        }
+        if let Some(d) = v.get("dock").and_then(|d| serde_json::from_value::<crate::dock::DockSettings>(d.clone()).ok()) {
+            s.dock = crate::dock::DockSettings { gap: if d.gap.is_finite() { d.gap.clamp(0.0, 1000.0) } else { 0.0 }, ..d };
         }
         if let Some(p) = v.get("spell").and_then(|p| serde_json::from_value(p.clone()).ok()) {
             s.spell = p;

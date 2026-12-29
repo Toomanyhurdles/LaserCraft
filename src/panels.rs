@@ -1875,7 +1875,7 @@ fn num_field(ui: &mut Ui, id: &str, v: &mut f64, step: f64, suffix: &str, min: O
 pub fn align_buttons(ui: &mut Ui, side: &mut crate::model::TextSide, level: &mut Option<crate::model::TextSide>) {
     use crate::model::TextSide;
     let col = theme::colors(ui.visuals().dark_mode);
-    let mut one = |ui: &mut Ui, on: bool, name: &str, tip: &str, draw: &dyn Fn(egui::Rect) -> Vec<[egui::Pos2; 2]>| {
+    let one = |ui: &mut Ui, on: bool, name: &str, tip: &str, draw: &dyn Fn(egui::Rect) -> Vec<[egui::Pos2; 2]>| {
         let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, name));
         let edge = if on { Some(theme::ACCENT) } else if resp.hovered() { Some(col.weak) } else { None };
