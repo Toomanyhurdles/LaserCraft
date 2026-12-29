@@ -25,6 +25,27 @@ Lines and arcs you draw onto the end of another open line join into one path, an
 
 Press **Q** (or Sketch > Construction) to turn the selection into construction geometry: dashed, used for snapping, relations and mirror lines, and never burned. With nothing selected, Q switches new drawing to construction lines.
 
+## Vertical text
+
+The button beside **B** and *I* in the bar at the top (or **Direction** in Properties) has three choices:
+
+- **Across**: normal text.
+- **Stacked letters**: upright letters, one below the other, like a shop sign. A second line becomes a second column. **Spacing** opens the letters up.
+- **Turned on its side**: read from top to bottom, like the back of a book.
+
+It stays text, so you can change the words and the font as usual. LightBurn shows the same outlines, but turns the text back to normal when you edit it there.
+
+## Check spelling
+
+Words that may be wrong get a **red wavy line**. It is only on the screen and never burns.
+
+- Select the text: the words it could be are under the text box in Properties. Click one to use it. The **…** button adds a word to your own list, or ignores it until you close LaserCraft.
+- **Check Spelling** (F7, or Tools > Text) lists every wrong word in the project. The Laser panel warns you too, before you burn.
+- Australian, British and American English come with LaserCraft, and the language of your computer is chosen for you. On Linux, dictionaries that are already on your computer are in the list as well.
+- For another language, press **Add a dictionary…** and choose a free LibreOffice dictionary (.oxt), or a .dic file that has its .aff file next to it.
+
+Everything happens on your computer: no text is sent anywhere. Names are often marked, because they aren't in a dictionary. Numbers and web addresses are left alone.
+
 ## Text on a path or a circle
 
 - **Text on Path** (Tools → Text): select a text and a line or curve. The text runs along the curve and stays editable: change the words, font and size as usual. The curve is copied into the text, so you can delete it or keep it.

@@ -40,3 +40,46 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## sparrow
+
+The nesting solver (`src/pack.rs`) is adapted from sparrow, <https://github.com/JeroenGar/sparrow>, the program with the
+paper "An open-source heuristic to reboot 2D nesting research" by Jeroen Gardeyn, Greet Vanden Berghe and Tony Wauters.
+
+```text
+MIT License
+
+Copyright (c) 2025 Jeroen Gardeyn, KU Leuven
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## jagua-rs and Spellbook
+
+LaserCraft uses these two libraries as they are, without changes. Both are under the Mozilla Public License 2.0,
+<https://mozilla.org/MPL/2.0/>. Their source code is at the addresses below.
+
+- jagua-rs, by Jeroen Gardeyn: <https://github.com/JeroenGar/jagua-rs>
+- Spellbook, by Michael Davis: <https://github.com/helix-editor/spellbook>
+
+## English dictionaries
+
+The Australian, British and American English dictionaries (`assets/dict/english.zip`) are the Hunspell dictionaries
+made from SCOWL, Copyright 2000-2018 by Kevin Atkinson, with the notices of its sources. They are unchanged. The full
+text, which must stay with them, is in [assets/dict/LICENSE.txt](assets/dict/LICENSE.txt).

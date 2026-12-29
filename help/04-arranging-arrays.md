@@ -10,20 +10,36 @@
 
 Align, distribute, center on the bed, bring to front or send to back, group and ungroup, and the arrays (grid, circular, along a path) — in the Arrange menu.
 
+## Distance between parts
+
+**Distance Between Parts** (the last of the drawing tools, or the Arrange menu) puts two parts exactly as far apart as you want.
+
+- Click the part that **stays**, then the part that **moves**. Type the distance and press Enter.
+- **Middle to middle** is for holes: two mounting holes 13 mm apart, for example. **Edge to edge** is the gap between two parts, or from a hole to the side of its panel.
+- **Straight line** keeps the direction they lie in now. **Across** moves only left or right, **Up and down** only up or down.
+- What lies inside the part goes along with it. **Swap** moves the other part instead.
+
+The distance is set once: it isn't held when you move a part later. To hold sizes in a sketch, use **Dimension** and **Relations**.
+
 ## Nest
 
-**Arrange > Nest** moves and turns the selected shapes so they fit tightly together, to save material.
+**Arrange > Nest** moves and turns the selected shapes so they fit tightly together, to save material. Parts that don't fit go on more artboards.
 
-- **Sheet**: pack onto the **work area**, or into **another shape** — an offcut you traced, or a rectangle you drew. Select that shape last and choose **Last selected shape**. It stays where it is, and its holes are avoided.
-- **Spacing**: the smallest gap between two parts. **Margin**: the smallest gap from the sheet's edge. Allow for the laser's kerf.
-- **Rotations**: none, 90° steps, or every so many degrees. More angles can pack tighter but take longer.
-- **Mirroring**: allows flipping parts over (off by default — leave it off if the material has a good side).
-- **Holes**: lets small parts go inside the holes of bigger ones (off by default).
-- **Copies**: nests that many of each part. **Fill the sheet** keeps adding copies until nothing more fits.
-- **Precision**: *Fine* follows the outlines more closely; it's slower.
-- **Time limit**: LaserCraft tries many orders and keeps the best layout it finds. **Stop** keeps the best layout found so far.
+1. Select the parts (Ctrl+A takes everything on the artboard) and choose **Nest**.
+2. Press **Nest**. It keeps looking for a better layout until the **time limit**; **Stop** keeps the best one so far.
+3. The new places are shown, with new artboards in dashed lines. **Apply** keeps them (one Undo puts everything back), **Cancel** leaves everything as it was.
 
-The result is previewed on the bed with how much of the sheet is used. **Apply** moves the shapes (one Undo puts them back); **Cancel** leaves everything as it was. Grouped shapes move together as one part. Parts that don't fit are left where they were.
+- **Sheet**: **This artboard**, where other shapes lying on it stay and are kept clear, or the **Last selected shape**: an offcut you traced, or a rectangle you drew. Its holes are avoided.
+- **What doesn't fit**: goes on the empty artboards after this one that have the same size. New ones are added when needed. An artboard with its own cut settings passes them on.
+- **Drawings of many pieces**: an imported drawing is often one shape made of many parts. They are taken apart and nested one by one. Group a drawing first if its pieces must stay together.
+- **Shapes inside others**: holes and engraving stay in their place on a panel.
+- **Spacing** is the smallest gap between two parts, **Margin** the smallest gap from the sheet's edge. Allow for the width of the laser's cut.
+- **Rotations**: none, 90° steps, every so many degrees, or **any** angle. For wood with a grain, choose every 180°.
+- **Mirroring** allows flipping parts over. Leave it off if the material has a good side.
+- **Holes** lets small parts go inside the holes of bigger ones.
+- **Copies** nests that many of each part. **Fill the sheet** adds copies until nothing more fits.
+
+The parts gather at the laser's home corner, so what is left of the last sheet is one large piece. With many parts or odd shapes, 30 seconds or more can save a sheet.
 
 ## Mirror
 

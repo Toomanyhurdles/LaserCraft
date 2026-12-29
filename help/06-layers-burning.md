@@ -84,6 +84,19 @@ Preview and Play Preview never burn, and Frame only moves the head around the ou
 
 **Cut Selected Graphics** in the Laser panel sends only the shapes that are selected. It counts for Preview and saved job files too.
 
+## Cutting some places again
+
+Plywood often has hard glue spots where the laser doesn't get through. You don't have to cut the whole sheet again:
+
+1. **Leave the sheet where it is.** If it or the loose parts move, the second cut won't land in the first one.
+2. Choose **Mark to Recut** (the marker among the drawing tools) and paint over the bad places. The lines that will be cut again turn red. **Erase**, or Alt while you paint, wipes paint off. The brush stays the same size on the screen, so zoom in to paint more exactly.
+3. Press **Recut…**, check the sheet once more, and press **Start recut**.
+
+- Only the painted pieces of **cut lines** are burned, with their layer's speed and power. **Passes**, **Speed** and **Power** in that window change them for the recut. Fills and pictures aren't burned again, and tabs stay uncut.
+- When it's done, the marks stay, so you can cut there once more. **Clear** takes them off. They are saved in the project.
+- With **Start from: Current position**, first put the head back where it was when you pressed Start.
+- A recut doesn't change the artboard's Done tick. It doesn't work with a rotary.
+
 ## Cut order
 
 Layers burn in the order of the Cuts / Layers list, top first: use the arrows beside the list, or drag a layer by its colored number. The order is saved with the project. Within a layer LaserCraft uses LightBurn-compatible defaults: nearest shape next, inner shapes before the shapes around them, and open lines from whichever end is closer. Change these with **Optimization Settings** in the Laser panel.

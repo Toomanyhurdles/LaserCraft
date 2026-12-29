@@ -31,6 +31,8 @@ all. The picture above is one project: five sheets of 900 × 600 mm, in one file
 * **Bring in the files you already have.** Add several at once (LightBurn projects, SVG, DXF, PDF or pictures), and
   each becomes its own artboard.
 * **Use different materials.** All sheets share the same speed and power for each color, or a sheet can have its own.
+* **Let it fill the sheets for you.** Nest packs all your parts onto as few sheets as it can, and adds artboards when
+  it needs them.
 * **Move things around.** Name, copy, resize and arrange artboards, and drag parts from one sheet to another.
 
 More about it: [how artboards work](help/09-artboards.md).
@@ -81,9 +83,11 @@ with **Preview** and **Frame** at low power before burning it for real.
   line/curve, insert, break, delete (LightBurn keys S C L I M B D).
 * Modify: weld, union, subtract, intersect (with a live preview on hover), offset (inward/outward/both,
   round/bevel/sharp, simplify, outer shapes only), grid and circular arrays, align, distribute.
-* Nest: pack the selected shapes tightly onto the work area or into any closed shape (an offcut, avoiding its
-  holes), with spacing, margin, allowed rotations, optional mirroring and parts in holes, copies or fill-the-sheet,
-  and a time limit; previewed with the material used before you apply it.
+* Nest: pack parts tightly onto as many artboards as they need (new ones are added), or into any closed shape such as
+  an offcut. Imported drawings are taken apart into their parts, and holes and engraving stay on their panel. With
+  spacing, margin, any rotation, optional mirroring and parts in holes, copies or fill-the-sheet, and a preview.
+* Mark to Recut: paint over the places a sheet wasn't cut through, and only those pieces of the lines are cut again.
+* Distance Between Parts: click two parts and type how far apart they should be, middle to middle or edge to edge.
 * Images: brightness/contrast/gamma; threshold, grayscale, Floyd–Steinberg, Jarvis, Stucki, Sierra, Atkinson and
   halftone dithering, and 3D slice depth engraving, all resampled to the burn resolution and shown as they burn;
   masking a picture with a shape; tracing (precise or smooth curves via VTracer) with a live preview,
@@ -100,6 +104,8 @@ with **Preview** and **Frame** at low power before burning it for real.
 * Test & Calibrate: power × speed grids, cut-through ladders, line interval, focus ramp, kerf and fit, picture
   modes, color on metal (MOPA) and fine detail tests, each square with its own settings; a material library to
   save the settings that worked, apply them to layers and share them as a file.
+* Vertical text (stacked letters, or turned on its side), and a spell check in Australian, British and American
+  English that works offline. Dictionaries for other languages can be added.
 * Text on a path or around a circle (still editable), warps (arch, arc, bulge, wave, rise, fisheye, perspective,
   mesh) with live handles, skew, rotate around a chosen point, bolden / thin, and stencil bridges.
 * Generators: finger-joint boxes, living hinges, spur gears and jigsaw puzzles.
@@ -169,6 +175,10 @@ later version. See [LICENSE](LICENSE).
   [MeerK40t](https://github.com/meerk40t/meerk40t) project (MIT license).
 - Ruida support follows the protocol as documented by the [EduTech wiki](https://edutechwiki.unige.ch/en/Ruida),
   MeerK40t and [Ruida Protocol Analyzer](https://github.com/StevenIsaacs/ruida-protocol-analyzer) (MIT license).
+- Nesting is adapted from [sparrow](https://github.com/JeroenGar/sparrow) (MIT license) and uses
+  [jagua-rs](https://github.com/JeroenGar/jagua-rs) (MPL 2.0), both by Jeroen Gardeyn and others at KU Leuven.
+- Spelling is checked with [Spellbook](https://github.com/helix-editor/spellbook) (MPL 2.0) and the English
+  dictionaries made from [SCOWL](http://wordlist.aspell.net/) by Kevin Atkinson.
 - Their license notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - Contributors: [@0xF1o](https://github.com/0xF1o) (GRBL lasers over Web Serial in the browser) and
   [@3ddruck12](https://github.com/3ddruck12) (the machine origin setting's idea and design). Thank you!
