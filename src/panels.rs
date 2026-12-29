@@ -906,6 +906,17 @@ fn properties(ui: &mut Ui, app: &mut App) {
                     }
                 });
                 ui.end_row();
+                ui.label("Direction");
+                redraw |= ui.add_enabled_ui(style.path.is_none(), |ui| {
+                    let was = style.flow;
+                    egui::ComboBox::from_id_salt("textflow").selected_text(style.flow.label()).show_ui(ui, |ui| {
+                        for f in crate::model::TextFlow::ALL {
+                            ui.selectable_value(&mut style.flow, f, f.label());
+                        }
+                    });
+                    style.flow != was
+                }).inner;
+                ui.end_row();
                 ui.label("Weld letters");
                 redraw |= ui.checkbox(&mut style.weld, "").on_hover_text("Merge overlapping letters into one outline so the laser doesn't burn the overlaps twice").changed();
                 ui.end_row();
@@ -1757,6 +1768,31 @@ fn num_field(ui: &mut Ui, id: &str, v: &mut f64, step: f64, suffix: &str, min: O
         busy |= resp.dragged();
     });
     busy
+}
+
+/// The vertical text button: a small menu with the ways a text can run.
+pub fn flow_button(ui: &mut Ui, flow: &mut crate::model::TextFlow) {
+    use crate::model::TextFlow;
+    let on = *flow != TextFlow::Across;
+    let r = icon_button(ui, crate::icons::Icon::TextFlow, 16.0);
+    if on {
+        ui.painter().rect_stroke(r.rect, 4.0, egui::Stroke::new(1.5, theme::ACCENT), egui::StrokeKind::Inside);
+    }
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Vertical text"));
+    egui::Popup::menu(&r).show(|ui| {
+        for f in TextFlow::ALL {
+            let tip = match f {
+                TextFlow::Across => "Normal text",
+                TextFlow::Stacked => "Upright letters, one below the other, like a shop sign",
+                TextFlow::Turned => "Read from top to bottom, like the back of a book",
+            };
+            if ui.selectable_label(*flow == f, f.label()).on_hover_text(tip).clicked() {
+                *flow = f;
+                ui.close();
+            }
+        }
+    });
+    r.on_hover_text("Vertical text: stack the letters, or turn the text on its side");
 }
 
 /// A long distance (a job's cut length) in the chosen units, whole mm or inches to one decimal.

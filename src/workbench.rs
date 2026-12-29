@@ -137,6 +137,7 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Do(Action::RotateCW),
             Do(Action::RotateCCW),
             Line,
+            Do(Action::ToolDistance),
             Sub(
                 "Align",
                 &[Do(Action::AlignLeft), Do(Action::AlignVCenter), Do(Action::AlignRight), Line, Do(Action::AlignTop), Do(Action::AlignHCenter), Do(Action::AlignBottom)],
@@ -280,6 +281,7 @@ const DRAW_TOOLS: &[Action] = &[
     Action::ToolRecut,
     Action::ToolText,
     Action::ToolMeasure,
+    Action::ToolDistance,
 ];
 const SHAPE_TOOLS: &[Action] = &[
     Action::Offset,
@@ -625,6 +627,7 @@ fn text_options(ui: &mut Ui, app: &mut App) {
     let mut spacing = style.letter_spacing;
     let mut weld = style.weld;
     let mut case = style.case;
+    let mut flow = style.flow;
     let mut busy = false;
     egui::Grid::new("bar_text").num_columns(4).min_col_width(0.0).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
         ui.label("Font");
@@ -653,6 +656,7 @@ fn text_options(ui: &mut Ui, app: &mut App) {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.toggle_value(&mut spec.bold, RichText::new(" B ").strong()).on_hover_text("Bold");
             ui.toggle_value(&mut spec.italic, RichText::new(" I ").italics()).on_hover_text("Italic");
+            crate::panels::flow_button(ui, &mut flow);
             egui::ComboBox::from_id_salt("bar_case").selected_text(case.label()).width(92.0).show_ui(ui, |ui| {
                 for k in TextCase::ALL {
                     ui.selectable_value(&mut case, k, k.label());
@@ -666,7 +670,7 @@ fn text_options(ui: &mut Ui, app: &mut App) {
         });
         ui.end_row();
     });
-    let changed = spec != spec0 || height != h0 || spacing != style.letter_spacing || weld != style.weld || case != style.case;
+    let changed = spec != spec0 || height != h0 || spacing != style.letter_spacing || weld != style.weld || case != style.case || flow != style.flow;
     if !changed {
         return;
     }
@@ -676,6 +680,7 @@ fn text_options(ui: &mut Ui, app: &mut App) {
         app.new_text_style.letter_spacing = spacing;
         app.new_text_style.weld = weld;
         app.new_text_style.case = case;
+        app.new_text_style.flow = flow;
         return;
     }
     if !app.canvas.prop_drag {
@@ -709,6 +714,9 @@ fn text_options(ui: &mut Ui, app: &mut App) {
             }
             if case != style.case {
                 st.case = case;
+            }
+            if flow != style.flow {
+                st.flow = flow;
             }
             *backup = None;
         }

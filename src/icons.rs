@@ -17,7 +17,7 @@ pub enum Icon {
     Pen, Arc, Star, Trim, Tabs, MaskIn, MaskOut, TestGrid, Materials, TextPath, TextCircle, Warp, Bolden, Stencil, Generators, Fillet, Barcode, NodeSmooth, NodeCorner, NodeLine, NodeCurve, NodeInsert, NodeBreak,
     CircArray, Wand, Lasso, SelOutline, NewTab, DuplicateTab, CloseTab, Dimension,
     Relate, Construction, MirrorLine, PathPattern, AlignPath, Join, Help, Tour, VarText, Camera, Rotary, Nest, PlayPreview,
-    FrameShape, GoOrigin, SendFile, FileList, Position, StartPoint, Marker, NewBoard, DuplicateBoard, AddBoards, TidyBoards,
+    FrameShape, GoOrigin, SendFile, FileList, Position, StartPoint, Marker, TextFlow, PartDistance, NewBoard, DuplicateBoard, AddBoards, TidyBoards,
 }
 
 pub struct Pal {
@@ -669,6 +669,23 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, pal: &Pal) {
                 let pts = vec![p(0.1, *y + 0.12), p(0.55, *y + 0.24), p(0.9, *y + 0.1), p(0.45, *y - 0.02)];
                 painter.add(Shape::convex_polygon(pts, if i == 2 { pal.soft } else { Color32::TRANSPARENT }, if i == 2 { ac } else { thin }));
             }
+        }
+        Icon::TextFlow => {
+            // letters one below the other, and an arrow down
+            line(&[(0.12, 0.08), (0.5, 0.08)], st);
+            line(&[(0.31, 0.08), (0.31, 0.42)], st);
+            line(&[(0.12, 0.58), (0.5, 0.58)], st);
+            line(&[(0.31, 0.58), (0.31, 0.92)], st);
+            line(&[(0.78, 0.1), (0.78, 0.88)], ac);
+            line(&[(0.64, 0.7), (0.78, 0.88), (0.92, 0.7)], ac);
+        }
+        Icon::PartDistance => {
+            // two parts and the space between them
+            line(&[(0.05, 0.12), (0.28, 0.12), (0.28, 0.6), (0.05, 0.6), (0.05, 0.12)], st);
+            line(&[(0.72, 0.12), (0.95, 0.12), (0.95, 0.6), (0.72, 0.6), (0.72, 0.12)], st);
+            line(&[(0.28, 0.72), (0.28, 0.95)], ac);
+            line(&[(0.72, 0.72), (0.72, 0.95)], ac);
+            line(&[(0.28, 0.84), (0.72, 0.84)], ac);
         }
         Icon::Marker => {
             // a cut line with a gap, and a highlighter over the gap

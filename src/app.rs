@@ -124,6 +124,7 @@ pub enum Tool {
     Position,
     StartPoint,
     Recut,
+    Distance,
 }
 
 impl Tool {
@@ -153,6 +154,7 @@ impl Tool {
             Tool::Position => Action::ToolPosition,
             Tool::StartPoint => Action::ToolStartPoint,
             Tool::Recut => Action::ToolRecut,
+            Tool::Distance => Action::ToolDistance,
         }
     }
     pub fn hint(self) -> &'static str {
@@ -165,6 +167,7 @@ impl Tool {
             Tool::Warp => "Choose a warp above, drag the handles to shape it, then Apply · Esc or another tool cancels",
             Tool::Tabs => "Click on an outline to add a tab · click a tab to remove it · set the tab width in the layer's settings",
             Tool::Position => "Click on the bed: the laser head goes there, with the laser off",
+            Tool::Distance => "Click the part that stays, then the part that moves, and type the distance",
             Tool::Recut => "Paint over the places that weren't cut through, then press Recut · hold Alt to erase",
             Tool::StartPoint => "Click a corner or point of a closed shape: the laser starts cutting it there",
             Tool::Rect => "Drag to draw · Shift = square · Ctrl = from center",
@@ -457,6 +460,8 @@ pub struct App {
     pub materials_dirty: bool,
     pub save_material: Option<crate::matwin::SaveMaterial>,
     pub win_nest: bool,
+    /// Distance Between Parts: the two parts and how they are measured.
+    pub pair: crate::distance::Pair,
     /// How many parts the selection makes: (what it was counted for, the number).
     pub nest_count: Option<((u64, usize, u64, bool, bool), usize)>,
     /// The question before a recut.
@@ -652,6 +657,7 @@ impl App {
             save_material: None,
             win_nest: false,
             win_recut: false,
+            pair: Default::default(),
             nest_count: None,
             recutting: false,
             recut_plan: None,
@@ -2392,6 +2398,7 @@ impl App {
             Action::ToolPosition => self.set_tool(Tool::Position),
             Action::ToolStartPoint => self.set_tool(Tool::StartPoint),
             Action::ToolRecut => self.set_tool(Tool::Recut),
+            Action::ToolDistance => self.start_distance(),
             Action::LaserRecut => match self.why_no_recut() {
                 Some(why) => {
                     if self.marks().is_empty() {

@@ -312,7 +312,7 @@ fn parse_path_data(n: &Node, shared: &mut Shared) -> Option<PathData> {
     Some(PathData { verts, prims })
 }
 
-const KNOWN_ATTRS: &[&str] = &["Type", "CutIndex", "Locked", "W", "H", "Cr", "Rx", "Ry", "N", "Str", "Font", "Data", "File", "VertID", "PrimID", "Gamma", "Contrast", "Brightness", "Name", "HasBackupPath", "ForceCase", "Weld", "LS", "BcCase", "BcTabs", "LcStarts", "BcDither", "BcInvert", "BcHalftone", "BcSlices", "BcCut", "BcTextPath", "BcWarp"];
+const KNOWN_ATTRS: &[&str] = &["Type", "CutIndex", "Locked", "W", "H", "Cr", "Rx", "Ry", "N", "Str", "Font", "Data", "File", "VertID", "PrimID", "Gamma", "Contrast", "Brightness", "Name", "HasBackupPath", "ForceCase", "Weld", "LS", "BcCase", "BcTabs", "LcStarts", "BcDither", "BcInvert", "BcHalftone", "BcSlices", "BcCut", "BcTextPath", "BcWarp", "LcFlow"];
 
 fn parse_shape(n: &Node, shared: &mut Shared, warnings: &mut Vec<String>) -> Option<Shape> {
     let ty = n.attr("Type").unwrap_or("Path");
@@ -362,7 +362,7 @@ fn parse_shape(n: &Node, shared: &mut Shared, warnings: &mut Vec<String>) -> Opt
             };
             let path = n.attr("BcTextPath").and_then(|t| serde_json::from_str::<TextPath>(t).ok()).and_then(|t| t.sanitized());
             let warp = n.attr("BcWarp").and_then(|t| serde_json::from_str::<crate::warp::Warp>(t).ok()).and_then(|w| w.sanitized());
-            let style = TextStyle { case, weld: n.attr_bool("Weld").unwrap_or(false), letter_spacing: f("LS", 0.0), variable: n.attr_bool("BcVar").unwrap_or(false), path, warp };
+            let style = TextStyle { case, weld: n.attr_bool("Weld").unwrap_or(false), letter_spacing: f("LS", 0.0), variable: n.attr_bool("BcVar").unwrap_or(false), flow: n.attr("LcFlow").map(TextFlow::from_id).unwrap_or_default(), path, warp };
             ShapeKind::Text { text: n.attr("Str").unwrap_or("").to_string(), font: n.attr("Font").unwrap_or("").to_string(), height: f("H", 10.0), style, backup }
         }
         "Bitmap" => {
@@ -523,6 +523,9 @@ fn shape_node(s: &Shape) -> Node {
                 n.set("BcTextPath", serde_json::to_string(tp).unwrap_or_default());
             }
             // warped text: LaserCraft's own too (LightBurn shows the saved, bent outline)
+            if style.flow != TextFlow::Across {
+                n.set("LcFlow", style.flow.id());
+            }
             if let Some(w) = &style.warp {
                 n.set("BcWarp", serde_json::to_string(w).unwrap_or_default());
             }

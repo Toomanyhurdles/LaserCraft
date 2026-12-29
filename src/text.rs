@@ -1,7 +1,7 @@
 //! Text to vector outlines, using an installed system font (see `fonts.rs`) or the built-in font.
 
 use crate::geom::*;
-use crate::model::TextStyle;
+use crate::model::{TextFlow, TextStyle};
 use ab_glyph::{Font, FontArc, OutlineCurve};
 use std::sync::OnceLock;
 
@@ -38,6 +38,9 @@ pub fn text_outline(text: &str, font_spec: &str, height: f64, style: &TextStyle,
     let bold_grow = if fake_bold { em * BOLD_GROW } else { 0.0 };
     let mut lines_out: Vec<Vec<P2>> = Vec::new();
     let line_h = units * 1.15;
+    // stacked letters: every line is a column, set next to each other at the end
+    let stacked = style.flow == TextFlow::Stacked && style.path.is_none();
+    let mut columns: Vec<Vec<Vec<Vec<P2>>>> = Vec::new();
     // on a curve the text is one line
     let text = if style.path.is_some() { text.lines().collect::<Vec<_>>().join(" ") } else { text };
     for (li, line) in text.lines().enumerate() {
@@ -102,6 +105,10 @@ pub fn text_outline(text: &str, font_spec: &str, height: f64, style: &TextStyle,
             pen += adv + spacing_units;
             prev = Some(gid);
         }
+        if stacked {
+            columns.push(glyphs.into_iter().map(|g| g.into_iter().map(|l| close(l).into_iter().map(|p| p * scale).collect()).collect()).collect());
+            continue;
+        }
         if !glyphs.is_empty() {
             pen -= spacing_units;
         }
@@ -135,7 +142,56 @@ pub fn text_outline(text: &str, font_spec: &str, height: f64, style: &TextStyle,
             }
         }
     }
+    if stacked {
+        return stack(columns, height, style);
+    }
+    if style.flow == TextFlow::Turned && style.path.is_none() {
+        // a quarter turn clockwise, about the middle of the first line's capitals
+        let m = height / 2.0;
+        for p in lines_out.iter_mut().flatten() {
+            *p = p2(p.y - m, m - p.x);
+        }
+    }
     lines_out
+}
+
+/// The space between stacked letters, and between columns, as a part of the text's height.
+const STACK_GAP: f64 = 0.24;
+const COLUMN_GAP: f64 = 0.6;
+
+/// Letters one below the other, each in the middle of its column: the same space between all of them, whatever
+/// their height. The first letter stays where the text was.
+fn stack(columns: Vec<Vec<Vec<Vec<P2>>>>, height: f64, style: &TextStyle) -> Vec<Vec<P2>> {
+    let bounds = |g: &[Vec<P2>]| BBox::from_points(g.iter().flatten());
+    let gap = (height * STACK_GAP + style.letter_spacing).max(-height * 0.5);
+    let wide = columns.iter().map(|c| c.iter().map(|g| bounds(g)).filter(|b| !b.is_empty()).map(|b| b.width()).fold(height * 0.3, f64::max)).collect::<Vec<_>>();
+    let total: f64 = wide.iter().sum::<f64>() + height * COLUMN_GAP * wide.len().saturating_sub(1) as f64;
+    let mut x = -total / 2.0;
+    let mut out = Vec::new();
+    for (col, w) in columns.into_iter().zip(wide) {
+        let mid = x + w / 2.0;
+        x += w + height * COLUMN_GAP;
+        // capitals are as high as the text's height, near enough: every column starts there
+        let mut top = height;
+        let mut placed: Vec<Vec<Vec<P2>>> = Vec::new();
+        for g in col {
+            let b = bounds(&g);
+            if b.is_empty() {
+                // a space
+                top -= height * 0.5;
+                continue;
+            }
+            let d = p2(mid - b.center().x, top - b.max.y);
+            placed.push(g.into_iter().map(|l| l.into_iter().map(|p| p + d).collect()).collect());
+            top -= b.height() + gap;
+        }
+        if style.weld {
+            out.extend(weld(placed));
+        } else {
+            out.extend(placed.into_iter().flatten());
+        }
+    }
+    out
 }
 
 /// Where a point of a letter goes on a text path: `s` is the letter's middle along the text (mm from the text's
@@ -289,6 +345,52 @@ mod tests {
         // shifted along it
         let moved = text_outline("Hi", font, 5.0, &style(TextPath { curve: vec![p2(-50.0, 0.0), p2(50.0, 0.0)], offset: 10.0, ..Default::default() }), 0.05);
         assert!((b(&moved).min.x - (a.min.x + 10.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn stacked_letters_stand_one_below_the_other_and_turned_text_lies_on_its_side() {
+        let font = crate::fonts::DEFAULT_FONT;
+        let with = |t: &str, flow: TextFlow, sp: f64| text_outline(t, font, 10.0, &TextStyle { flow, letter_spacing: sp, ..Default::default() }, 0.05);
+        // one outline each: H I L
+        let s = with("HIL", TextFlow::Stacked, 0.0);
+        assert_eq!(s.len(), 3);
+        let b: Vec<BBox> = s.iter().map(|l| BBox::from_points(l)).collect();
+        for k in 0..3 {
+            assert!(b[k].center().x.abs() < 1e-6, "in the middle of the column");
+        }
+        let gaps = [b[0].min.y - b[1].max.y, b[1].min.y - b[2].max.y];
+        assert!((gaps[0] - 2.4).abs() < 1e-6 && (gaps[1] - 2.4).abs() < 1e-6, "{gaps:?}");
+        // the letters themselves are the same size as in normal text
+        let flat = with("H", TextFlow::Across, 0.0);
+        assert!((BBox::from_points(&flat[0]).height() - b[0].height()).abs() < 1e-6);
+        // letter spacing opens it up, a space leaves a gap, a second line is a second column to the right
+        let wide = with("HI", TextFlow::Stacked, 3.0);
+        assert!((BBox::from_points(&wide[0]).min.y - BBox::from_points(&wide[1]).max.y - 5.4).abs() < 1e-6);
+        let two = with("H\nI", TextFlow::Stacked, 0.0);
+        let (h, i) = (BBox::from_points(&two[0]), BBox::from_points(&two[1]));
+        assert!(i.min.x > h.max.x && (i.max.y - h.max.y).abs() < 1e-6);
+        let sp = with("H I", TextFlow::Stacked, 0.0);
+        assert!((BBox::from_points(&sp[0]).min.y - BBox::from_points(&sp[1]).max.y - 7.4).abs() < 1e-6);
+        // turned: the same outline, a quarter turn clockwise, so the first letter is on top
+        let (a, t) = (with("HIL", TextFlow::Across, 0.0), with("HIL", TextFlow::Turned, 0.0));
+        let (ba, bt) = (bounds(&a), bounds(&t));
+        assert!((ba.width() - bt.height()).abs() < 1e-6 && (ba.height() - bt.width()).abs() < 1e-6);
+        assert!(BBox::from_points(&t[0]).min.y > BBox::from_points(&t[2]).max.y);
+        assert!((signed_area(&t[0]) - signed_area(&a[0])).abs() < 1e-6, "turned, not mirrored");
+    }
+
+    #[test]
+    fn the_way_a_text_runs_is_saved() {
+        use crate::model::*;
+        for flow in TextFlow::ALL {
+            let mut doc = Document::default();
+            doc.shapes.push(Shape::new(ShapeKind::Text { text: "Up".into(), font: crate::fonts::DEFAULT_FONT.into(), height: 5.0, style: TextStyle { flow, ..Default::default() }, backup: None }, Xform::translate(30.0, 30.0), 0));
+            doc.sync_cuts();
+            for back in [crate::lbrn::load_str(&crate::lbrn::save_string(&doc, &[])).unwrap().doc, crate::burn::load(&crate::burn::save(&doc, &[]).unwrap()).unwrap().doc] {
+                let ShapeKind::Text { style, .. } = &back.shapes[0].kind else { unreachable!() };
+                assert_eq!(style.flow, flow);
+            }
+        }
     }
 
     #[test]

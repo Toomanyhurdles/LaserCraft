@@ -490,6 +490,39 @@ impl Dither {
     }
 }
 
+/// Which way a text runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TextFlow {
+    #[default]
+    Across,
+    /// Upright letters, one below the other, like a shop sign. Every line of the text is a column.
+    Stacked,
+    /// The whole text on its side, read from top to bottom, like the back of a book.
+    Turned,
+}
+
+impl TextFlow {
+    pub const ALL: [TextFlow; 3] = [TextFlow::Across, TextFlow::Stacked, TextFlow::Turned];
+    pub fn label(self) -> &'static str {
+        match self {
+            TextFlow::Across => "Across",
+            TextFlow::Stacked => "Stacked letters",
+            TextFlow::Turned => "Turned on its side",
+        }
+    }
+    /// How it is saved.
+    pub fn id(self) -> &'static str {
+        match self {
+            TextFlow::Across => "across",
+            TextFlow::Stacked => "stacked",
+            TextFlow::Turned => "turned",
+        }
+    }
+    pub fn from_id(s: &str) -> TextFlow {
+        Self::ALL.into_iter().find(|f| f.id() == s).unwrap_or_default()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TextCase {
     #[default]
@@ -596,6 +629,8 @@ pub struct TextStyle {
     pub letter_spacing: f64,
     /// Fill in placeholders (%0, {Name}, {serial}…) from the variable text data (saved as `BcVar`).
     pub variable: bool,
+    /// Across, or up and down (a text on a curve is always across).
+    pub flow: TextFlow,
     /// Along a curve or around a circle.
     pub path: Option<TextPath>,
     /// Bent with the Warp tool (handle offsets in the text's own mm), redone whenever the text changes.

@@ -641,7 +641,7 @@ pub fn canvas_ui(app: &mut App, ui: &mut Ui) -> Vec<Action> {
     let raw_world = hover.map(|h| tf.w(h));
     app.canvas.hover_world = raw_world;
     let moving_sel = matches!(app.canvas.drag, Some(Drag::Move { .. }));
-    let snaps = !matches!(app.tool, Tool::Select | Tool::Wand | Tool::Lasso | Tool::Trim | Tool::Tabs | Tool::Warp | Tool::Position | Tool::StartPoint | Tool::Recut) || moving_sel;
+    let snaps = !matches!(app.tool, Tool::Select | Tool::Wand | Tool::Lasso | Tool::Trim | Tool::Tabs | Tool::Warp | Tool::Position | Tool::StartPoint | Tool::Recut | Tool::Distance) || moving_sel;
     // the point the new segment starts from, for horizontal / vertical / parallel inference
     let anchor = match (&app.canvas.drag, app.tool) {
         (Some(Drag::Create { start, .. }), _) | (Some(Drag::Measure { start, .. }), _) => Some(*start),
@@ -1316,6 +1316,12 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
         }
     }
 
+    // two parts and the distance between them
+    if app.tool == Tool::Distance {
+        let on = raw_world.and_then(|w| app.hit_test(w, zoom));
+        crate::distance::show(app, ctx, &painter, &|p| tf.s(p), on);
+    }
+
     // places to cut again, and the brush
     crate::recut::draw(app, &painter, &|p| tf.s(p));
     if app.tool == Tool::Recut {
@@ -1563,7 +1569,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
     if hover.is_some() {
         match app.tool {
             Tool::Rect | Tool::Ellipse | Tool::Polygon | Tool::Line | Tool::Text | Tool::Measure | Tool::Pen | Tool::Arc | Tool::Star | Tool::Lasso | Tool::Wand => ctx.set_cursor_icon(egui::CursorIcon::Crosshair),
-            Tool::Trim | Tool::Fillet | Tool::Tabs | Tool::Warp | Tool::StartPoint => ctx.set_cursor_icon(egui::CursorIcon::PointingHand),
+            Tool::Trim | Tool::Fillet | Tool::Tabs | Tool::Warp | Tool::StartPoint | Tool::Distance => ctx.set_cursor_icon(egui::CursorIcon::PointingHand),
             Tool::Position => ctx.set_cursor_icon(egui::CursorIcon::Crosshair),
             _ => {}
         }
@@ -2444,6 +2450,12 @@ fn click(app: &mut App, w: P2, snapped: P2, mods: egui::Modifiers, zoom: f64, no
             app.go_to(p, now);
             return;
         }
+        Tool::Distance => {
+            if let Some(i) = app.hit_test(w, zoom) {
+                app.pick_distance(i);
+            }
+            return;
+        }
         Tool::Recut => {
             let r = app.opts.mark_brush as f64 / 2.0 / zoom;
             app.paint_marks(&[w], r, app.opts.mark_wipe || mods.alt);
@@ -3061,7 +3073,7 @@ fn welcome(ui: &mut Ui, app: &App, rect: Rect, run: &mut Vec<Action>) {
 fn draw_guides(app: &App, painter: &egui::Painter, tf: &Tf, active: bool) {
     use crate::snap::PointKind;
     let green = Color32::from_rgb(60, 200, 110);
-    let sketching = !matches!(app.tool, Tool::Select | Tool::Pan | Tool::Wand | Tool::Lasso | Tool::Trim | Tool::Tabs | Tool::Position | Tool::StartPoint | Tool::Recut | Tool::Warp | Tool::Nodes | Tool::Relate | Tool::Dimension | Tool::MirrorLine) || matches!(app.canvas.drag, Some(Drag::Move { .. }) | Some(Drag::NodeMove { .. }));
+    let sketching = !matches!(app.tool, Tool::Select | Tool::Pan | Tool::Wand | Tool::Lasso | Tool::Trim | Tool::Tabs | Tool::Position | Tool::StartPoint | Tool::Recut | Tool::Distance | Tool::Warp | Tool::Nodes | Tool::Relate | Tool::Dimension | Tool::MirrorLine) || matches!(app.canvas.drag, Some(Drag::Move { .. }) | Some(Drag::NodeMove { .. }));
     if !sketching {
         return;
     }

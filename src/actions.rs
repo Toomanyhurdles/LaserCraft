@@ -99,6 +99,7 @@ actions! {
     LaserStart: "Start", Start, "Laser", "Start burning: the laser fires and burns the job", ["Alt+Shift+S"], ["Alt+Shift+S"];
     LaserPause: "Pause", Pause, "Laser", "Pause / resume", [], [];
     LaserStop: "Stop", Stop, "Laser", "Stop now", ["Ctrl+Cancel"], [];
+    ToolDistance: "Distance Between Parts", PartDistance, "Arrange", "Click two parts and type how far apart they should be, from middle to middle or edge to edge. The second one moves", [], [];
     ToolRecut: "Mark to Recut", Marker, "Laser", "Paint over places that weren't cut through, then cut only those again", [], [];
     LaserRecut: "Recut Marked Places", Marker, "Laser", "Cut only the marked places again. You're asked to check the sheet first", [], [];
     ToolPen: "Pen / Curve", Pen, "Sketch", "Click for sharp points, click-and-drag for smooth curves. Enter or double-click finishes, click the first point to close", [], ["B"];

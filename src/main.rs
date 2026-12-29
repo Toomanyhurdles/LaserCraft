@@ -14,6 +14,7 @@ mod burn;
 mod canvas;
 mod dialogs;
 mod dims;
+mod distance;
 mod dxf;
 mod export;
 mod ezd;
@@ -281,6 +282,31 @@ impl Root {
                     app.tool = app::Tool::Recut;
                     app.open_panel(app::SideTab::Laser);
                     app.win_recut = t_is(&app, "recutask");
+                }
+                // two parts and the distance between them; vertical text
+                "distance" | "vertical" => {
+                    app.doc = model::Document::default();
+                    app.keep_boards();
+                    let b = app.board_rect();
+                    let q = |x: f64, y: f64| geom::Xform::translate(b.min.x + b.width() * x, b.min.y + b.height() * y);
+                    if t_is(&app, "distance") {
+                        let r = b.width() * 0.02;
+                        app.doc.shapes.push(model::Shape::new(model::ShapeKind::Rect { w: b.width() * 0.5, h: b.height() * 0.5, cr: r }, q(0.4, 0.5), 1));
+                        for x in [0.25, 0.5] {
+                            app.doc.shapes.push(model::Shape::new(model::ShapeKind::Ellipse { rx: r, ry: r }, q(x, 0.55), 2));
+                        }
+                        app.start_distance();
+                        app.pick_distance(1);
+                        app.pick_distance(2);
+                    } else {
+                        for (k, flow) in model::TextFlow::ALL.into_iter().enumerate() {
+                            let style = model::TextStyle { flow, ..Default::default() };
+                            let text = if k == 1 { "OPEN\nCafe" } else { "OPEN Cafe" };
+                            app.doc.shapes.push(model::Shape::new(model::ShapeKind::Text { text: text.into(), font: fonts::DEFAULT_FONT.into(), height: b.height() * 0.09, style, backup: None }, q(0.25 + 0.25 * k as f64, 0.7), 1));
+                        }
+                        app.sel = vec![1];
+                        app.open_panel(app::SideTab::Properties);
+                    }
                 }
                 // many parts nested over several artboards, before Apply
                 "nestmany" => {
