@@ -1,6 +1,6 @@
 [package]
 name = "lasercraft"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "LaserCraft: an open-source laser design and control app (LightBurn-compatible projects)"
 readme = "README.md"
@@ -34,6 +34,8 @@ usvg = { version = "0.50.0", default-features = false }
 lopdf = { version = "0.47", default-features = false }
 tiny-skia = { version = "0.12.0", default-features = false, features = ["std"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# Spell check with Hunspell dictionaries (MPL-2.0).
+spellbook = "0.4"
 
 # Desktop only: windows on Wayland/X11, native dialogs, USB/serial lasers, HTTPS to AI services.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -44,6 +46,11 @@ serialport = { version = "4.10", default-features = false }
 ureq = { version = "3", features = ["json"] }
 # Update checker: verifies downloads against GitHub's SHA-256.
 sha2 = "0.10"
+# Nest: the collision engine (MPL-2.0) under the solver in src/pack.rs (adapted from sparrow, MIT).
+jagua-rs = "2.0"
+rand = "0.10"
+rayon = "1.11"
+slotmap = "1"
 
 # K40 M2 Nano and galvo (JCZ/LMC) boards over USB (pure Rust, no libusb). nusb has no FreeBSD backend, so
 # USB lasers are built where it does (build.rs sets `usb_lasers` for the same systems).

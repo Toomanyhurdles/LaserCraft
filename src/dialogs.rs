@@ -1503,7 +1503,7 @@ fn nest(ctx: &Context, app: &mut App) {
         }
     }
     if start {
-        match crate::nest::prepare_on(&app.doc, &app.sel, app.board_rect(), &app.settings.nest) {
+        match crate::nest::prepare_on(&app.doc, &app.sel, app.board_rect(), app.settings.device.origin, &app.settings.nest) {
             Ok(job) => {
                 app.nest_result = None;
                 app.nest_job = Some(crate::nest::running::start(job, app.rev));

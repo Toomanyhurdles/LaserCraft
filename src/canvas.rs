@@ -2824,8 +2824,8 @@ fn draw_nest_preview(app: &App, painter: &egui::Painter, tf: &Tf) {
     let fill = ACCENT.gamma_multiply(0.12);
     let stroke = Stroke::new(1.6, ACCENT);
     for p in &r.placed {
-        let Some(s) = app.doc.shapes.get(p.shape) else { continue };
-        for l in s.world_outline(0.2) {
+        let shapes = r.parts.get(p.part).into_iter().flatten().filter_map(|i| app.doc.shapes.get(*i));
+        for l in shapes.flat_map(|s| s.world_outline(0.2)) {
             let pts: Vec<Pos2> = l.iter().map(|q| tf.s(p.delta.apply(*q))).collect();
             if pts.len() < 2 {
                 continue;

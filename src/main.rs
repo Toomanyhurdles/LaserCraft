@@ -33,6 +33,10 @@ mod laser_web;
 mod lbrn;
 mod mcp;
 mod nest;
+#[cfg(not(target_arch = "wasm32"))]
+mod nestsolve;
+#[cfg(not(target_arch = "wasm32"))]
+mod pack;
 mod nodes;
 mod materials;
 mod matwin;
@@ -273,7 +277,7 @@ impl Root {
                     app.win_nest = true;
                     app.sel = (0..app.doc.shapes.len()).collect();
                     let set = crate::nest::NestSettings { time_limit: 0.5, ..Default::default() };
-                    if let Ok(job) = crate::nest::prepare_on(&app.doc, &app.sel, app.board_rect(), &set) {
+                    if let Ok(job) = crate::nest::prepare_on(&app.doc, &app.sel, app.board_rect(), app.settings.device.origin, &set) {
                         let r = crate::nest::run(&job, &std::sync::atomic::AtomicBool::new(false), &|_| {});
                         app.nest_result = Some((r, app.rev));
                     }

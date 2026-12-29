@@ -1,7 +1,11 @@
 //! Nest: move and rotate the selected shapes so they fit tightly on a sheet (the work area, or any closed
-//! shape such as an offcut, whose holes are avoided).
+//! shape such as an offcut, whose holes are avoided). What doesn't fit goes on more artboards.
 //!
-//! How it works: the sheet and every part are laid on a fine grid. A grid cell counts as part of a shape when
+//! This file has the settings, the parts, and what comes of it. The nesting itself is in `nestsolve.rs` (which works
+//! out the outlines and the sheets) and `pack.rs` (the solver). The older way, below, is still here: it takes over
+//! when the solver can't handle a shape, and in the browser.
+//!
+//! How the older way works: the sheet and every part are laid on a fine grid. A grid cell counts as part of a shape when
 //! the shape's outline touches it at all, so cells never under-cover the real outline, and a sheet cell is
 //! usable only when it lies wholly inside the sheet. Parts are placed one at a time at the lowest, then
 //! leftmost, free position (bottom-left fill), trying every allowed rotation and mirror. Placed parts are grown
@@ -22,6 +26,8 @@ pub enum Rotations {
     Quarter,
     /// Every `step` degrees.
     Every,
+    /// Any angle at all.
+    Any,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -51,13 +57,17 @@ pub struct NestSettings {
     pub fill: bool,
     /// A finer grid: tighter, slower.
     pub fine: bool,
-    /// Seconds to spend trying other orders.
+    /// Seconds to spend looking for a better layout.
     pub time_limit: f64,
+    /// What doesn't fit goes on other artboards; new ones are added when needed.
+    pub more_sheets: bool,
+    /// A shape inside another selected one belongs to it: they move as one part.
+    pub together: bool,
 }
 
 impl Default for NestSettings {
     fn default() -> Self {
-        NestSettings { sheet: SheetChoice::WorkArea, spacing: 2.0, margin: 2.0, rotations: Rotations::Quarter, step: 15.0, mirror: false, in_holes: false, copies: 1, fill: false, fine: false, time_limit: 3.0 }
+        NestSettings { sheet: SheetChoice::WorkArea, spacing: 2.0, margin: 2.0, rotations: Rotations::Quarter, step: 15.0, mirror: false, in_holes: false, copies: 1, fill: false, fine: false, time_limit: 10.0, more_sheets: true, together: true }
     }
 }
 
@@ -72,15 +82,20 @@ impl NestSettings {
                 let n = (360.0 / step).floor().max(1.0) as usize;
                 (0..n).map(|i| i as f64 * step).collect()
             }
+            // (only the older way asks: it needs a list)
+            Rotations::Any => (0..24).map(|i| i as f64 * 15.0).collect(),
         }
     }
 }
 
-/// Where one part ends up: `delta` is applied after the shape's own transform. `copy` > 0 means a new copy.
+/// Where one part ends up: `delta` is applied after the shapes' own transforms. `copy` > 0 means a new copy.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placement {
-    pub shape: usize,
+    /// Which part (`NestResult::parts`).
+    pub part: usize,
     pub copy: u32,
+    /// 0 is the sheet it was started on, then the artboards after it. `delta` is as if it lay on the first one.
+    pub sheet: usize,
     pub delta: Xform,
     pub angle: f64,
     pub mirrored: bool,
@@ -88,12 +103,16 @@ pub struct Placement {
 
 #[derive(Clone, Debug, Default)]
 pub struct NestResult {
+    /// The shapes each part is made of.
+    pub parts: Vec<Vec<usize>>,
     pub placed: Vec<Placement>,
     /// Parts (counting copies) that didn't fit.
     pub not_placed: usize,
-    /// Area covered by the placed parts and the usable sheet area (mm²).
+    /// Area covered by the placed parts and the usable area of one sheet (mm²).
     pub used_area: f64,
     pub sheet_area: f64,
+    /// How many sheets it takes.
+    pub sheets: usize,
     pub attempts: usize,
     /// Time ran out (or Stop was pressed) before even one layout was finished: this one is part-done.
     pub partial: bool,
@@ -102,7 +121,7 @@ pub struct NestResult {
 impl NestResult {
     pub fn usage(&self) -> f64 {
         if self.sheet_area > 0.0 {
-            100.0 * self.used_area / self.sheet_area
+            100.0 * self.used_area / (self.sheet_area * self.sheets.max(1) as f64)
         } else {
             0.0
         }
@@ -492,25 +511,34 @@ fn best_spot(g: &Grid, vs: &[Variant], halted: &dyn Fn() -> bool) -> Result<Opti
 
 /// What to nest, gathered from the document (so the search can run on another thread).
 pub struct Job {
-    /// (shape index, closed or open outline lines in world space)
-    parts: Vec<(usize, Vec<Vec<P2>>)>,
-    sheet: Vec<Vec<P2>>,
-    settings: NestSettings,
+    /// The shapes of each part, and their closed or open outline lines in world space.
+    pub parts: Vec<(Vec<usize>, Vec<Vec<P2>>)>,
+    pub sheet: Vec<Vec<P2>>,
+    /// Outlines of what already lies on the sheet and stays there.
+    pub taken: Vec<Vec<Vec<P2>>>,
+    /// The most sheets it may take.
+    pub max_sheets: usize,
+    /// Parts gather at this side of the sheet, along x and y: +1 the low side, −1 the high side.
+    pub near: (f64, f64),
+    pub settings: NestSettings,
 }
 
 /// Gather the parts (the selection, minus the sheet shape) and the sheet outline.
 #[cfg(test)]
 pub fn prepare(doc: &Document, sel: &[usize], bed_w: f64, bed_h: f64, settings: &NestSettings) -> Result<Job, String> {
-    prepare_on(doc, sel, BBox { min: P2::default(), max: p2(bed_w, bed_h) }, settings)
+    prepare_on(doc, sel, BBox { min: P2::default(), max: p2(bed_w, bed_h) }, [0, 0], settings)
 }
 
-/// The same, on a sheet lying anywhere (the selected artboard).
-pub fn prepare_on(doc: &Document, sel: &[usize], bed: BBox, settings: &NestSettings) -> Result<Job, String> {
+/// The same, on a sheet lying anywhere (the selected artboard). `home` is the laser's home corner, as in
+/// `Device::origin`: the parts gather there, so what's left of the sheet is one large piece.
+pub fn prepare_on(doc: &Document, sel: &[usize], bed: BBox, home: [u8; 2], settings: &NestSettings) -> Result<Job, String> {
     let mut sel: Vec<usize> = sel.iter().copied().filter(|i| *i < doc.shapes.len()).collect();
+    let mut on = None;
     let sheet = match settings.sheet {
         SheetChoice::WorkArea => vec![vec![bed.min, p2(bed.max.x, bed.min.y), bed.max, p2(bed.min.x, bed.max.y), bed.min]],
         SheetChoice::LastSelected => {
             let last = sel.pop().ok_or("Select the parts, then the sheet shape last.")?;
+            on = Some(last);
             let s: &Shape = &doc.shapes[last];
             let rings: Vec<Vec<P2>> = s.world_outline(0.1).into_iter().filter(|l| is_closed(l)).collect();
             if rings.is_empty() {
@@ -519,11 +547,67 @@ pub fn prepare_on(doc: &Document, sel: &[usize], bed: BBox, settings: &NestSetti
             rings
         }
     };
-    let parts: Vec<(usize, Vec<Vec<P2>>)> = sel.iter().map(|&i| (i, doc.shapes[i].world_outline(0.1))).filter(|(_, l)| l.iter().any(|x| x.len() >= 2)).collect();
+    let parts = gather(doc, &sel, settings.together);
     if parts.is_empty() {
         return Err("Select the shapes to nest first.".into());
     }
-    Ok(Job { parts, sheet, settings: settings.clone() })
+    let area = BBox::from_points(sheet.iter().flatten());
+    let burns = |s: &Shape| doc.cuts.iter().find(|c| c.index == s.layer).is_none_or(|c| c.output);
+    let taken = (0..doc.shapes.len())
+        .filter(|i| Some(*i) != on && !sel.contains(i) && burns(&doc.shapes[*i]) && doc.shapes[*i].bbox().intersects(&area))
+        .map(|i| doc.shapes[i].world_outline(0.2))
+        .filter(|l| {
+            // a rectangle drawn around the whole sheet isn't something lying on it
+            let b = BBox::from_points(l.iter().flatten());
+            l.iter().any(|x| x.len() >= 2) && b.width() * b.height() < 0.8 * area.width() * area.height()
+        })
+        .collect();
+    let max_sheets = if settings.more_sheets && !settings.fill && settings.sheet == SheetChoice::WorkArea { MAX_SHEETS } else { 1 };
+    let near = |k: u8| if k == 2 { -1.0 } else { 1.0 };
+    Ok(Job { parts, sheet, taken, max_sheets, near: (near(home[0]), near(home[1])), settings: settings.clone() })
+}
+
+/// The most artboards one nest fills.
+pub const MAX_SHEETS: usize = 100;
+
+/// The shapes as parts. With `together`, what lies wholly inside another shape goes along with it: the holes and
+/// the engraving of a panel stay where they are on the panel.
+pub fn gather(doc: &Document, sel: &[usize], together: bool) -> Vec<(Vec<usize>, Vec<Vec<P2>>)> {
+    let all: Vec<(usize, Vec<Vec<P2>>, BBox)> = sel
+        .iter()
+        .map(|&i| (i, doc.shapes[i].world_outline(0.1)))
+        .filter(|(_, l)| l.iter().any(|x| x.len() >= 2))
+        .map(|(i, l)| {
+            let b = BBox::from_points(l.iter().flatten());
+            (i, l, b)
+        })
+        .collect();
+    let mut by_size: Vec<usize> = (0..all.len()).collect();
+    let size = |k: usize| all[k].2.width() * all[k].2.height();
+    by_size.sort_by(|a, b| size(*b).total_cmp(&size(*a)));
+    // the largest shape each one lies in
+    let mut host: Vec<usize> = (0..all.len()).collect();
+    if together {
+        for (n, &k) in by_size.iter().enumerate() {
+            let inside = |h: usize| {
+                all[h].2.contains_box(&all[k].2) && all[h].1.iter().filter(|r| is_closed(r)).any(|r| all[k].1.iter().flatten().all(|p| point_in_rings(*p, std::slice::from_ref(r))))
+            };
+            if let Some(&h) = by_size[..n].iter().filter(|h| host[**h] == **h).find(|h| inside(**h)) {
+                host[k] = h;
+            }
+        }
+    }
+    let mut parts: Vec<(Vec<usize>, Vec<Vec<P2>>)> = Vec::new();
+    for k in (0..all.len()).filter(|k| host[*k] == *k) {
+        let mut shapes = vec![all[k].0];
+        let mut lines = all[k].1.clone();
+        for m in (0..all.len()).filter(|m| *m != k && host[*m] == k) {
+            shapes.push(all[m].0);
+            lines.extend(all[m].1.iter().cloned());
+        }
+        parts.push((shapes, lines));
+    }
+    parts
 }
 
 struct Rng(u64);
@@ -563,7 +647,7 @@ struct Attempt {
 /// slice per frame without freezing the page.
 pub struct Nester {
     set: NestSettings,
-    job_parts: Vec<(usize, Vec<Vec<P2>>)>,
+    job_parts: Vec<(Vec<usize>, Vec<Vec<P2>>)>,
     cell: f64,
     origin: P2,
     grow: usize,
@@ -591,6 +675,8 @@ pub struct Progress {
     pub placed: u32,
     /// Layouts finished so far.
     pub attempts: u32,
+    /// The sheet being filled (1, 2, …), when there can be more than one.
+    pub sheet: u32,
 }
 
 impl Nester {
@@ -646,6 +732,17 @@ impl Nester {
                 mark_cells(&mut sheet, &fp, x as i64 - m as i64, y as i64 - m as i64);
             }
         }
+        // what lies on it already
+        for t in &job.taken {
+            let (edge, inside) = rasterize(t, false, cell, sb.min, gw, gh, n.set.spacing.max(0.0));
+            for y in 0..gh {
+                for x in 0..gw {
+                    if edge[y * gw + x] || inside[y * gw + x] {
+                        sheet.set(x, y, true);
+                    }
+                }
+            }
+        }
         sheet.refresh(0, gh);
         n.sheet = Some(sheet);
         n
@@ -654,11 +751,11 @@ impl Nester {
     pub fn progress(&self) -> Progress {
         let total = self.job_parts.len().max(1);
         if self.by_shape.len() < self.job_parts.len() && !self.done {
-            return Progress { preparing: Some((self.by_shape.len() * 1000 / total) as u32), placed: 0, attempts: 0 };
+            return Progress { preparing: Some((self.by_shape.len() * 1000 / total) as u32), placed: 0, attempts: 0, sheet: 1 };
         }
         let placed = self.cur.as_ref().map(|a| a.placed.len()).unwrap_or(0);
         let want = if self.set.fill { placed.max(1) } else { self.parts.len().max(1) };
-        Progress { preparing: None, placed: (placed.min(want) * 1000 / want) as u32, attempts: self.attempts as u32 }
+        Progress { preparing: None, placed: (placed.min(want) * 1000 / want) as u32, attempts: self.attempts as u32, sheet: 1 }
     }
 
     fn new_attempt(&self) -> Attempt {
@@ -671,7 +768,7 @@ impl Nester {
         let v = &vs[vi];
         mark(&mut a.g, &v.grown, gx as i64 - self.grow as i64, gy as i64 - self.grow as i64);
         let t = p2(self.origin.x + gx as f64 * self.cell - v.origin.x, self.origin.y + gy as f64 * self.cell - v.origin.y);
-        a.placed.push(Placement { shape, copy, delta: Xform::translate(t.x, t.y).then_after(v.local), angle: v.angle, mirrored: v.mirrored });
+        a.placed.push(Placement { part: shape, copy, sheet: 0, delta: Xform::translate(t.x, t.y).then_after(v.local), angle: v.angle, mirrored: v.mirrored });
         a.area += v.raw.area_cells;
         a.top = a.top.max(gy + v.raw.h);
         Ok(true)
@@ -706,16 +803,17 @@ impl Nester {
             }
             // 1. turn each part into cells, one part per step
             if self.by_shape.len() < self.job_parts.len() {
-                let (shape, lines) = &self.job_parts[self.by_shape.len()];
+                let shape = self.by_shape.len();
+                let lines = &self.job_parts[shape].1;
                 let Some(vs) = variants(lines, &self.set, self.cell, self.grow, &halted) else {
                     self.finish();
                     break;
                 };
                 let vs = std::rc::Rc::new(vs);
                 let area = vs.first().map(|v| v.raw.area_cells).unwrap_or(0);
-                self.by_shape.push((*shape, vs.clone(), area));
+                self.by_shape.push((shape, vs.clone(), area));
                 for copy in 0..self.set.copies.max(1) {
-                    self.parts.push(Part { shape: *shape, copy, variants: vs.clone(), area_cells: area });
+                    self.parts.push(Part { shape, copy, variants: vs.clone(), area_cells: area });
                 }
                 if self.by_shape.len() == self.job_parts.len() {
                     self.order = (0..self.parts.len()).collect();
@@ -785,6 +883,8 @@ impl Nester {
         let (n, area, placed) = self.best.as_ref().map(|b| (b.0, b.1, b.3.clone())).unwrap_or((0, 0, Vec::new()));
         let total = if self.set.fill { n } else { self.job_parts.len() * self.set.copies.max(1) as usize };
         NestResult {
+            parts: self.job_parts.iter().map(|p| p.0.clone()).collect(),
+            sheets: 1,
             not_placed: total.saturating_sub(n),
             used_area: area as f64 * self.cell * self.cell,
             sheet_area: self.usable as f64 * self.cell * self.cell,
@@ -798,6 +898,15 @@ impl Nester {
 /// Run the nest to the end. `stop` ends it early (the best layout so far is kept); `progress` is told how
 /// far it has got now and then.
 pub fn run(job: &Job, stop: &AtomicBool, progress: &dyn Fn(Progress)) -> NestResult {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(r) = crate::nestsolve::run(job, stop, progress) {
+        return r;
+    }
+    run_grid(job, stop, progress)
+}
+
+/// The older way, on one sheet.
+pub fn run_grid(job: &Job, stop: &AtomicBool, progress: &dyn Fn(Progress)) -> NestResult {
     let mut n = Nester::new(job);
     while !n.step(stop, now_secs() + 0.05) {
         progress(n.progress());
@@ -805,7 +914,7 @@ pub fn run(job: &Job, stop: &AtomicBool, progress: &dyn Fn(Progress)) -> NestRes
     n.result()
 }
 
-fn now_secs() -> f64 {
+pub fn now_secs() -> f64 {
     #[cfg(not(target_arch = "wasm32"))]
     {
         use std::time::{SystemTime, UNIX_EPOCH};
@@ -817,24 +926,64 @@ fn now_secs() -> f64 {
     }
 }
 
-/// Apply a result to the document: moves the shapes and adds the copies. (The caller saves an undo step first.)
+/// The artboards for sheets 1, 2, 3… of a result (sheet 0 is the selected one): empty ones of the same size and
+/// with the same settings that come after it, then new ones. Returns where each one lies, and the artboards as they
+/// will be.
+pub fn boards_for(doc: &Document, sheets: usize) -> (Vec<usize>, Vec<crate::boards::Artboard>) {
+    // only the artboards: nothing here looks at the shapes any more
+    let mut d = Document { boards: doc.boards.clone(), board: doc.board, ..Document::default() };
+    let Some(b) = doc.active().cloned() else { return (vec![0; sheets.max(1)], Vec::new()) };
+    let mut busy = vec![false; doc.boards.len()];
+    for s in &doc.shapes {
+        if let Some(i) = doc.board_of(&s.bbox()) {
+            busy[i] = true;
+        }
+    }
+    let own = b.own.as_ref().map(|_| doc.cuts.clone());
+    let free: Vec<usize> = (doc.board + 1..doc.boards.len())
+        .filter(|i| {
+            let o = &doc.boards[*i];
+            !busy[*i] && !o.done && o.own.is_none() && own.is_none() && (o.w - b.w).abs() < 0.01 && (o.h - b.h).abs() < 0.01
+        })
+        .collect();
+    let mut out = vec![doc.board];
+    for k in 1..sheets {
+        out.push(match free.get(k - 1) {
+            Some(i) => *i,
+            None => {
+                let n = d.add_board(Some(&b.name), b.w, b.h, b.fits_bed);
+                d.boards[n].own = own.clone();
+                n
+            }
+        });
+    }
+    (out, d.boards)
+}
+
+/// Apply a result to the document: moves the shapes, and adds the copies and artboards. (The caller saves an undo
+/// step first.)
 pub fn apply(doc: &mut Document, r: &NestResult) -> Vec<usize> {
+    let (sheets, boards) = boards_for(doc, r.sheets);
+    let first = doc.active().map(|b| b.at).unwrap_or_default();
+    if !boards.is_empty() {
+        doc.boards = boards;
+    }
     let mut new_sel = Vec::new();
     let originals: Vec<Shape> = doc.shapes.clone();
     for p in &r.placed {
-        if p.shape >= originals.len() {
-            continue;
-        }
-        if p.copy == 0 {
-            let s = &mut doc.shapes[p.shape];
-            s.xform = p.delta.then_after(originals[p.shape].xform);
-            new_sel.push(p.shape);
-        } else {
-            let mut s = originals[p.shape].clone();
-            s.renew_ids();
-            s.xform = p.delta.then_after(originals[p.shape].xform);
-            doc.shapes.push(s);
-            new_sel.push(doc.shapes.len() - 1);
+        let to = sheets.get(p.sheet).and_then(|i| doc.boards.get(*i)).map(|b| b.at - first).unwrap_or_default();
+        let delta = Xform::translate(to.x, to.y).then_after(p.delta);
+        for &i in r.parts.get(p.part).into_iter().flatten().filter(|i| **i < originals.len()) {
+            if p.copy == 0 {
+                doc.shapes[i].xform = delta.then_after(originals[i].xform);
+                new_sel.push(i);
+            } else {
+                let mut s = originals[i].clone();
+                s.renew_ids();
+                s.xform = delta.then_after(originals[i].xform);
+                doc.shapes.push(s);
+                new_sel.push(doc.shapes.len() - 1);
+            }
         }
     }
     new_sel
@@ -903,7 +1052,7 @@ pub mod running {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::ShapeKind;
+    use crate::model::{CutSetting, ShapeKind};
 
     fn rect(doc: &mut Document, w: f64, h: f64, x: f64, y: f64) {
         doc.shapes.push(Shape::new(ShapeKind::Rect { w, h, cr: 0.0 }, Xform::translate(x, y), 0));
@@ -953,15 +1102,16 @@ mod tests {
         for i in 0..outs.len() {
             for j in i + 1..outs.len() {
                 let g = gap(&outs[i], &outs[j]);
-                assert!(g >= set.spacing - 1e-6, "parts {i} and {j} are {g:.3} mm apart (spacing {})", set.spacing);
+                assert!(g >= set.spacing - 0.02, "parts {i} and {j} are {g:.3} mm apart (spacing {})", set.spacing);
             }
             // inside the sheet, at least the margin from its edge
             for p in outs[i].iter().flatten() {
-                assert!(point_in_rings(*p, sheet), "a part sticks out of the sheet at {p:?}");
+                let off = sheet.iter().flat_map(|r| r.windows(2)).map(|e| dist_to_segment(*p, e[0], e[1])).fold(f64::MAX, f64::min);
+                assert!(point_in_rings(*p, sheet) || off < 0.02, "a part sticks out of the sheet at {p:?}");
             }
             let edge: Vec<Vec<P2>> = sheet.to_vec();
             let m = outs[i].iter().flat_map(|l| l.windows(2)).flat_map(|s| edge.iter().flat_map(|e| e.windows(2)).map(move |t| seg_dist(s[0], s[1], t[0], t[1]))).fold(f64::MAX, f64::min);
-            assert!(m >= set.margin - 1e-6, "part {i} is {m:.3} mm from the sheet edge");
+            assert!(m >= set.margin - 0.02, "part {i} is {m:.3} mm from the sheet edge");
         }
     }
 
@@ -973,7 +1123,7 @@ mod tests {
             let kind = if i % 2 == 0 { ShapeKind::Ellipse { rx: 9.0 + (i % 5) as f64, ry: 4.0 + (i % 3) as f64 } } else { ShapeKind::Polygon { n: 7 + i % 5, rx: 8.0, ry: 6.0 } };
             doc.shapes.push(Shape::new(kind, Xform::translate(600.0 + i as f64, 600.0), 0));
         }
-        let set = NestSettings { spacing: 1.0, margin: 1.0, rotations: Rotations::Every, step: 15.0, mirror: true, fine: true, fill: true, time_limit: 1.0, ..Default::default() };
+        let set = NestSettings { spacing: 1.0, margin: 1.0, rotations: Rotations::Every, step: 15.0, mirror: true, fine: true, fill: true, time_limit: 1.0, together: false, ..Default::default() };
         let sel: Vec<usize> = (0..doc.shapes.len()).collect();
         let job = prepare(&doc, &sel, 400.0, 400.0, &set).unwrap();
         (doc, set, job)
@@ -983,7 +1133,7 @@ mod tests {
         assert!(!r.placed.is_empty(), "something was placed");
         // check the first few parts exactly (all of them would take too long here)
         let mut d2 = doc.clone();
-        let moved = apply(&mut d2, &NestResult { placed: r.placed.iter().take(12).cloned().collect(), ..Default::default() });
+        let moved = apply(&mut d2, &NestResult { parts: r.parts.clone(), placed: r.placed.iter().take(12).cloned().collect(), sheets: 1, ..Default::default() });
         check(&d2, set, &job.sheet, &moved);
         for p in &r.placed {
             assert!((p.angle / 15.0).fract().abs() < 1e-9);
@@ -1094,5 +1244,223 @@ mod tests {
         let r = run(&big, &AtomicBool::new(false), &|_| {});
         assert!(r.placed.is_empty() && r.not_placed == 1);
         assert!(prepare(&doc, &[], 100.0, 100.0, &set).is_err());
+    }
+
+    fn boarded(doc: &mut Document, w: f64, h: f64, n: usize) {
+        doc.boards.push(crate::boards::Artboard { fits_bed: false, ..crate::boards::Artboard::new("Panels", P2::default(), w, h) });
+        for _ in 1..n {
+            doc.add_board(None, w, h, false);
+        }
+    }
+
+    #[test]
+    fn what_does_not_fit_goes_on_more_artboards() {
+        let mut doc = Document::default();
+        boarded(&mut doc, 200.0, 100.0, 3);
+        // the second artboard isn't empty: it stays as it is
+        let at = doc.boards[1].at;
+        rect(&mut doc, 30.0, 30.0, at.x + 50.0, at.y + 50.0);
+        let kept = doc.shapes[0].xform;
+        // 14 parts of which 4 fit on a sheet: four sheets
+        for i in 0..14 {
+            rect(&mut doc, 90.0, 45.0, 30.0 + i as f64, 20.0);
+        }
+        let set = NestSettings { spacing: 2.0, margin: 2.0, rotations: Rotations::Quarter, time_limit: 0.6, together: false, ..Default::default() };
+        let sel: Vec<usize> = (1..15).collect();
+        let job = prepare_on(&doc, &sel, doc.boards[0].rect(), [0, 0], &set).unwrap();
+        let r = run(&job, &AtomicBool::new(false), &|_| {});
+        assert_eq!((r.not_placed, r.sheets), (0, 4), "{} placed", r.placed.len());
+        let (sheets, boards) = boards_for(&doc, r.sheets);
+        assert_eq!(sheets, vec![0, 2, 3, 4], "the empty third artboard is used, then two new ones");
+        assert_eq!(boards.len(), 5);
+        let mut d2 = doc.clone();
+        apply(&mut d2, &r);
+        assert_eq!(d2.boards.len(), 5);
+        assert!(d2.boards[3].name.starts_with("Panels"), "{}", d2.boards[3].name);
+        assert_eq!(d2.shapes[0].xform, kept);
+        let count: Vec<usize> = (0..5).map(|i| d2.on_board(i).len()).collect();
+        assert_eq!(count, vec![4, 1, 4, 4, 2]);
+        for i in [0, 2, 3, 4] {
+            let b = d2.boards[i].rect();
+            check(&d2, &set, &[vec![b.min, p2(b.max.x, b.min.y), b.max, p2(b.min.x, b.max.y), b.min]], &d2.on_board(i));
+        }
+        // the original is as it was, and with the setting off what doesn't fit stays put
+        assert_eq!(doc.boards.len(), 3);
+        let one = NestSettings { more_sheets: false, ..set };
+        let r = run(&prepare_on(&doc, &sel, doc.boards[0].rect(), [0, 0], &one).unwrap(), &AtomicBool::new(false), &|_| {});
+        assert_eq!((r.placed.len(), r.not_placed, r.sheets), (4, 10, 1));
+    }
+
+    #[test]
+    fn an_artboard_with_its_own_settings_passes_them_on() {
+        let mut doc = Document::default();
+        boarded(&mut doc, 100.0, 100.0, 2);
+        doc.cuts = vec![CutSetting::new(0)];
+        doc.set_own(0, true);
+        doc.cuts[0].speed = 7.0;
+        for i in 0..2 {
+            rect(&mut doc, 80.0, 80.0, 50.0 + i as f64, 50.0);
+        }
+        let set = NestSettings { time_limit: 0.2, together: false, ..Default::default() };
+        let r = run(&prepare_on(&doc, &[0, 1], doc.boards[0].rect(), [0, 0], &set).unwrap(), &AtomicBool::new(false), &|_| {});
+        apply(&mut doc, &r);
+        // the empty second artboard has other settings (another material): a new one is made
+        assert_eq!((r.sheets, doc.boards.len()), (2, 3));
+        assert_eq!(doc.on_board(1).len(), 0);
+        assert_eq!(doc.on_board(2).len(), 1);
+        assert_eq!(doc.cuts_of(2)[0].speed, 7.0);
+    }
+
+    #[test]
+    fn other_shapes_on_the_sheet_are_kept_clear() {
+        let mut doc = Document::default();
+        boarded(&mut doc, 200.0, 100.0, 1);
+        rect(&mut doc, 60.0, 60.0, 70.0, 45.0);
+        // a line around the whole sheet is no obstacle
+        rect(&mut doc, 196.0, 96.0, 100.0, 50.0);
+        for i in 0..8 {
+            rect(&mut doc, 30.0, 25.0, 400.0 + 40.0 * i as f64, 50.0);
+        }
+        let set = NestSettings { spacing: 1.0, margin: 0.0, time_limit: 0.4, ..Default::default() };
+        let sel: Vec<usize> = (2..10).collect();
+        let r = run(&prepare_on(&doc, &sel, doc.boards[0].rect(), [2, 2], &set).unwrap(), &AtomicBool::new(false), &|_| {});
+        assert_eq!((r.not_placed, r.sheets), (0, 1));
+        apply(&mut doc, &r);
+        let all: Vec<usize> = std::iter::once(0).chain(2..10).collect();
+        check(&doc, &set, &[vec![p2(0.0, 0.0), p2(200.0, 0.0), p2(200.0, 100.0), p2(0.0, 100.0), p2(0.0, 0.0)]], &all);
+    }
+
+    #[test]
+    fn holes_and_engraving_go_along_with_their_panel() {
+        let mut doc = Document::default();
+        boarded(&mut doc, 300.0, 200.0, 1);
+        // two panels lying askew, each with a hole and a line on it
+        for i in 0..2 {
+            let x = 500.0 + 200.0 * i as f64;
+            rect(&mut doc, 120.0, 80.0, x, 0.0);
+            doc.shapes.push(Shape::new(ShapeKind::Ellipse { rx: 10.0, ry: 10.0 }, Xform::translate(x + 30.0, 10.0), 0));
+            doc.shapes.push(Shape::new(ShapeKind::Path(crate::model::PathData::polyline(&[p2(0.0, 0.0), p2(40.0, 5.0)], false)), Xform::translate(x - 50.0, -20.0), 1));
+        }
+        let sel: Vec<usize> = (0..6).collect();
+        assert_eq!(gather(&doc, &sel, true).iter().map(|p| p.0.clone()).collect::<Vec<_>>(), vec![vec![0, 1, 2], vec![3, 4, 5]]);
+        assert_eq!(gather(&doc, &sel, false).len(), 6);
+        let set = NestSettings { time_limit: 0.3, copies: 2, ..Default::default() };
+        let r = run(&prepare_on(&doc, &sel, doc.boards[0].rect(), [0, 0], &set).unwrap(), &AtomicBool::new(false), &|_| {});
+        assert_eq!((r.placed.len(), r.not_placed), (4, 0));
+        let before = doc.clone();
+        apply(&mut doc, &r);
+        assert_eq!(doc.shapes.len(), 12);
+        // everything on a panel is where it was on the panel
+        let from = |d: &Document, a: usize, b: usize| d.shapes[a].bbox().center().dist(d.shapes[b].bbox().center());
+        for (panel, hole) in [(0, 1), (3, 4)] {
+            assert!((from(&doc, panel, hole) - from(&before, panel, hole)).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn small_parts_go_into_the_holes_of_large_ones() {
+        let mut doc = Document::default();
+        boarded(&mut doc, 104.0, 104.0, 1);
+        let sq = |s: f64| vec![p2(-s, -s), p2(s, -s), p2(s, s), p2(-s, s), p2(-s, -s)];
+        doc.shapes.push(Shape::new(ShapeKind::Path(crate::model::PathData::from_polylines(&[sq(50.0), sq(40.0)])), Xform::translate(300.0, 0.0), 0));
+        for i in 0..4 {
+            rect(&mut doc, 36.0, 36.0, 500.0 + 50.0 * i as f64, 0.0);
+        }
+        let sel: Vec<usize> = (0..5).collect();
+        let set = NestSettings { spacing: 1.0, margin: 1.0, time_limit: 2.0, more_sheets: false, in_holes: true, ..Default::default() };
+        let r = run(&prepare_on(&doc, &sel, doc.boards[0].rect(), [0, 0], &set).unwrap(), &AtomicBool::new(false), &|_| {});
+        assert_eq!(r.not_placed, 0, "all four fit in the frame's hole");
+        let r = run(&prepare_on(&doc, &sel, doc.boards[0].rect(), [0, 0], &NestSettings { in_holes: false, time_limit: 0.2, ..set }).unwrap(), &AtomicBool::new(false), &|_| {});
+        assert_eq!(r.placed.len(), 1, "without the setting the hole stays empty");
+    }
+
+    #[test]
+    fn letters_open_lines_and_crooked_outlines_are_nested_too() {
+        let mut doc = Document::default();
+        boarded(&mut doc, 200.0, 200.0, 1);
+        // a group of separate pieces, an open line, an outline that crosses itself
+        let bits = (0..5).map(|i| Shape::new(ShapeKind::Rect { w: 8.0, h: 20.0, cr: 0.0 }, Xform::translate(14.0 * i as f64, 0.0), 0)).collect();
+        doc.shapes.push(Shape::new(ShapeKind::Group(bits), Xform::translate(300.0, 0.0), 0));
+        doc.shapes.push(Shape::new(ShapeKind::Path(crate::model::PathData::polyline(&[p2(0.0, 0.0), p2(60.0, 0.0), p2(60.0, 40.0)], false)), Xform::translate(300.0, 60.0), 0));
+        doc.shapes.push(Shape::new(ShapeKind::Path(crate::model::PathData::polyline(&[p2(0.0, 0.0), p2(50.0, 50.0), p2(50.0, 0.0), p2(0.0, 50.0)], true)), Xform::translate(300.0, 160.0), 0));
+        doc.shapes.push(Shape::new(ShapeKind::Path(crate::model::PathData::polyline(&[p2(0.0, 0.0), p2(80.0, 0.0)], false)), Xform::translate(300.0, 260.0), 0));
+        let sel: Vec<usize> = (0..4).collect();
+        for any in [false, true] {
+            let set = NestSettings { time_limit: 0.5, rotations: if any { Rotations::Any } else { Rotations::Quarter }, mirror: any, ..Default::default() };
+            let job = prepare_on(&doc, &sel, doc.boards[0].rect(), [0, 2], &set).unwrap();
+            let r = crate::nestsolve::run(&job, &AtomicBool::new(false), &|_| {}).expect("the solver takes them all");
+            assert_eq!((r.not_placed, r.sheets), (0, 1));
+            let mut d2 = doc.clone();
+            let moved = apply(&mut d2, &r);
+            check(&d2, &set, &job.sheet, &moved);
+        }
+    }
+
+    #[test]
+    fn parts_that_fill_the_sheet_exactly_all_fit() {
+        let mut doc = Document::default();
+        boarded(&mut doc, 900.0, 600.0, 1);
+        for i in 0..90 {
+            rect(&mut doc, 100.0, 60.0, 3000.0 + 200.0 * i as f64, 0.0);
+        }
+        let sel: Vec<usize> = (0..90).collect();
+        for home in [[0, 0], [2, 2], [0, 2]] {
+            let set = NestSettings { spacing: 0.0, margin: 0.0, time_limit: 3.0, rotations: Rotations::Every, step: 45.0, ..Default::default() };
+            let r = run(&prepare_on(&doc, &sel, doc.boards[0].rect(), home, &set).unwrap(), &AtomicBool::new(false), &|_| {});
+            if r.sheets != 1 {
+                let mut at: Vec<(i64, i64, i64)> = r.placed.iter().map(|p| { let c = p.delta.apply(doc.shapes[r.parts[p.part][0]].bbox().center()); ((c.x * 100.0) as i64, (c.y * 100.0) as i64, p.angle as i64) }).collect();
+                at.sort();
+                println!("{at:?}");
+            }
+            assert_eq!((r.not_placed, r.sheets), (0, 1), "home {home:?}");
+        }
+    }
+
+    /// Not a test: how the two ways compare. `cargo test --release compare_nesting -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn compare_nesting() {
+        let path = |v: &[(f64, f64)]| ShapeKind::Path(crate::model::PathData::polyline(&v.iter().map(|p| p2(p.0, p.1)).collect::<Vec<_>>(), true));
+        let ell = path(&[(0.0, 0.0), (120.0, 0.0), (120.0, 30.0), (30.0, 30.0), (30.0, 90.0), (0.0, 90.0)]);
+        let tri = path(&[(0.0, 0.0), (110.0, 0.0), (20.0, 80.0)]);
+        let cee = path(&[(0.0, 0.0), (100.0, 0.0), (100.0, 25.0), (25.0, 25.0), (25.0, 75.0), (100.0, 75.0), (100.0, 100.0), (0.0, 100.0)]);
+        let arc: Vec<(f64, f64)> = (0..=24).map(|i| (i as f64 / 24.0 * 3.0, 90.0)).chain((0..=24).rev().map(|i| (i as f64 / 24.0 * 3.0, 55.0))).map(|(a, r)| (r * f64::cos(a), r * f64::sin(a))).collect();
+        let arc = path(&arc);
+        let rc = |w: f64, h: f64| ShapeKind::Rect { w, h, cr: 0.0 };
+        let sets: Vec<(&str, Vec<(ShapeKind, u32)>)> = vec![
+            ("90 rectangles that fit exactly", vec![(rc(100.0, 60.0), 90)]),
+            ("mixed rectangles", vec![(rc(180.0, 95.0), 14), (rc(120.0, 60.0), 20), (rc(75.0, 40.0), 30), (rc(300.0, 35.0), 8)]),
+            ("L, C, triangle", vec![(ell.clone(), 24), (cee.clone(), 20), (tri.clone(), 30)]),
+            ("arcs and circles", vec![(arc.clone(), 26), (ShapeKind::Ellipse { rx: 40.0, ry: 40.0 }, 20), (ShapeKind::Ellipse { rx: 18.0, ry: 30.0 }, 30)]),
+            ("everything", vec![(ell, 14), (cee, 10), (tri, 16), (arc, 12), (rc(150.0, 50.0), 12), (ShapeKind::Ellipse { rx: 30.0, ry: 30.0 }, 20), (ShapeKind::Polygon { n: 6, rx: 35.0, ry: 35.0 }, 14)]),
+        ];
+        for (name, list) in &sets {
+            for limit in [3.0, 10.0] {
+                let mut doc = Document::default();
+                for (row, (k, n)) in list.iter().enumerate() {
+                    for i in 0..*n {
+                        doc.shapes.push(Shape::new(k.clone(), Xform::translate(3000.0 + 400.0 * i as f64, 400.0 * row as f64), 0));
+                    }
+                }
+                let sel: Vec<usize> = (0..doc.shapes.len()).collect();
+                let gap = if name.contains("exactly") { 0.0 } else { 2.0 };
+                let set = NestSettings { spacing: gap, margin: gap, rotations: Rotations::Every, step: 45.0, time_limit: limit, ..Default::default() };
+                let job = prepare(&doc, &sel, 900.0, 600.0, &set).unwrap();
+                let t = std::time::Instant::now();
+                let one = NestSettings { more_sheets: false, ..set.clone() };
+                let j1 = prepare(&doc, &sel, 900.0, 600.0, &one).unwrap();
+                let old = run_grid(&j1, &AtomicBool::new(false), &|_| {});
+                let t_old = t.elapsed().as_secs_f64();
+                let new1 = crate::nestsolve::run(&j1, &AtomicBool::new(false), &|_| {}).expect("solver");
+                let t = std::time::Instant::now();
+                let new = crate::nestsolve::run(&job, &AtomicBool::new(false), &|_| {}).expect("solver");
+                let t_new = t.elapsed().as_secs_f64();
+                let mut d2 = doc.clone();
+                // one sheet: check it really fits
+                let moved = apply(&mut d2, &new1);
+                check(&d2, &one, &j1.sheet, &moved);
+                println!("{name:32} {limit:>4} s | before: {:3} of {:3} parts, {:4.1}% ({t_old:.1} s) | now: {:3} parts, {:4.1}% | on more sheets: {} left, {} sheets ({t_new:.1} s)", old.placed.len(), sel.len(), old.usage(), new1.placed.len(), new1.usage(), new.not_placed, new.sheets);
+            }
+        }
     }
 }

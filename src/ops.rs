@@ -425,7 +425,7 @@ pub fn kerf_offset(rings: &[Vec<P2>], d: f64) -> Vec<Vec<P2>> {
 /// Corner joins stay pointed until the point would reach this many times the offset distance.
 pub const MITER_LIMIT: f64 = 4.0;
 
-fn buffer(mp: &MultiPolygon<f64>, d: f64, join: OffsetJoin) -> MultiPolygon<f64> {
+pub fn buffer(mp: &MultiPolygon<f64>, d: f64, join: OffsetJoin) -> MultiPolygon<f64> {
     use geo::algorithm::buffer::{BufferStyle, LineJoin};
     let style = BufferStyle::new(d);
     let style = match join {
