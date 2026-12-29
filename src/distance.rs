@@ -34,7 +34,7 @@ pub struct Pair {
     /// For a hole in a panel: the sides it was last measured from, so it doesn't jump to the other side.
     side: Option<u8>,
     /// The number in the box while it's being typed.
-    typed: Option<f64>,
+    typed: Option<String>,
     /// The box takes the keyboard when the second part has just been picked.
     focus: bool,
     /// Worked out for (revision, stays, moves, from, along).
@@ -289,15 +289,16 @@ pub fn show(app: &mut App, ctx: &egui::Context, painter: &egui::Painter, to: &dy
     if app.pair.moves.is_some_and(|id| app.index_of_id(id).is_none()) {
         app.pair.moves = None;
     }
-    let outline = |id: u64, c: Color32, name: &str| {
+    let outline = |id: u64, c: Color32, name: &str, below: bool| {
         let Some(lines) = app.lines_of(id) else { return };
         for l in &lines {
             painter.add(egui::Shape::line(l.iter().map(|p| to(*p)).collect(), Stroke::new(3.0, c)));
         }
         let b = BBox::from_points(lines.iter().flatten());
-        let at = to(p2(b.center().x, b.max.y)) - vec2(0.0, 6.0);
+        // one above and one below its part, so they don't hide each other
+        let at = if below { to(p2(b.center().x, b.min.y)) + vec2(0.0, 6.0) } else { to(p2(b.center().x, b.max.y)) - vec2(0.0, 6.0) };
         let g = painter.layout_no_wrap(name.to_string(), FontId::proportional(12.0), Color32::WHITE);
-        let r = Align2::CENTER_BOTTOM.anchor_size(at, g.size() + vec2(10.0, 4.0));
+        let r = if below { Align2::CENTER_TOP } else { Align2::CENTER_BOTTOM }.anchor_size(at, g.size() + vec2(10.0, 4.0));
         painter.rect_filled(r, 4.0, c);
         painter.galley(r.min + vec2(5.0, 2.0), g, Color32::WHITE);
     };
@@ -307,10 +308,10 @@ pub fn show(app: &mut App, ctx: &egui::Context, painter: &egui::Painter, to: &dy
         }
     }
     if let Some(id) = app.pair.stays {
-        outline(id, Color32::from_rgb(40, 100, 200), "stays");
+        outline(id, Color32::from_rgb(40, 100, 200), "stays", true);
     }
     if let Some(id) = app.pair.moves {
-        outline(id, START, "moves");
+        outline(id, START, "moves", false);
     }
     let Some(g) = app.distance_now() else { return };
     let u = app.settings.units;
@@ -321,20 +322,29 @@ pub fn show(app: &mut App, ctx: &egui::Context, painter: &egui::Painter, to: &dy
     }
     let mid = a + (b - a) * 0.5;
     let now = ctx.input(|i| i.time);
-    let mut value = app.pair.typed.unwrap_or(g.size);
+    let shown = fmt_num((g.size * u.factor() * 1000.0).round() / 1000.0);
+    let mut typed: Option<f64> = None;
     let (mut set, mut close) = (false, false);
     let area = painter.clip_rect();
     let start = egui::pos2((mid.x + 24.0).clamp(area.left() + 8.0, (area.right() - 290.0).max(area.left() + 8.0)), (mid.y + 24.0).clamp(area.top() + 8.0, (area.bottom() - 210.0).max(area.top() + 8.0)));
     egui::Window::new("Distance").id(egui::Id::unique(("distance", app.pair.stays, app.pair.moves))).default_pos(start).collapsible(false).resizable(false).show(ctx, |ui| {
         ui.horizontal(|ui| {
-            let r = ui.add_sized([110.0, 28.0], u.len(&mut value, 0.0, 100_000.0, 0.1).max_decimals(3));
+            let mut text = app.pair.typed.clone().unwrap_or_else(|| shown.clone());
+            let out = egui::TextEdit::singleline(&mut text).desired_width(76.0).font(FontId::proportional(16.0)).margin(egui::Margin::symmetric(8, 5)).show(ui);
+            let r = out.response.response;
             if std::mem::take(&mut app.pair.focus) {
+                // ready to type over the old number
                 r.request_focus();
+                let mut st = out.state;
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::select_all_str(&text)));
+                st.store(ui.ctx(), r.id);
             }
             if r.changed() {
-                app.pair.typed = Some(value);
+                app.pair.typed = Some(text.clone());
             }
-            set = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) || r.drag_stopped();
+            ui.label(u.suffix());
+            typed = crate::settings::parse_number(&text).map(|v| v / u.factor());
+            set = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             set |= ui.add(egui::Button::new(RichText::new("Move it").strong().color(Color32::WHITE)).fill(START).min_size(vec2(80.0, 28.0))).on_hover_text("Move the second part (or press Enter)").clicked();
         });
         ui.horizontal(|ui| {
@@ -363,10 +373,15 @@ pub fn show(app: &mut App, ctx: &egui::Context, painter: &egui::Painter, to: &dy
         });
     });
     if set {
-        let want = value;
         app.pair.typed = None;
-        if let Err(e) = app.set_distance(want) {
-            app.error(e, now);
+        app.pair.focus = true;
+        match typed.filter(|v| *v >= 0.0) {
+            Some(v) => {
+                if let Err(e) = app.set_distance(v) {
+                    app.error(e, now);
+                }
+            }
+            None => app.error("Type a number, such as 13 or 12.5.", now),
         }
     }
     if close {
