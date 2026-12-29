@@ -1,7 +1,11 @@
-# Let the logged-in user talk to USB laser controllers from LaserCraft:
+# Let the person logged in at this computer use USB lasers from LaserCraft:
+#   Ruida lasers (an FTDI chip inside) and GRBL lasers, which show up as USB serial ports
 #   K40 lasers with the Lihuiyu M2 Nano board (USB 1a86:5512)
 #   galvo lasers with a JCZ / LMC (EZCad2) board (USB 9588:9899)
-# Installed by the LaserCraft packages to /usr/lib/udev/rules.d/. By hand: copy it to /etc/udev/rules.d/, then
-# run `sudo udevadm control --reload` and plug the laser in again.
+# Installed by the LaserCraft packages to /usr/lib/udev/rules.d/, or by the "Allow the USB Laser" button in
+# LaserCraft to /etc/udev/rules.d/70-lasercraft.rules. To undo it: delete that file.
+SUBSYSTEM=="tty", SUBSYSTEMS=="usb", KERNEL=="ttyUSB[0-9]*|ttyACM[0-9]*", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTR{idVendor}=="1a86", ATTR{idProduct}=="5512", TAG+="uaccess", MODE="0660"
 SUBSYSTEM=="usb", ATTR{idVendor}=="9588", ATTR{idProduct}=="9899", TAG+="uaccess", MODE="0660"
+# The FTDI chip in a Ruida isn't a modem: keep ModemManager from talking to the laser
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001|6015", ENV{ID_MM_DEVICE_IGNORE}="1"

@@ -32,6 +32,8 @@ mod laser;
 #[cfg(target_arch = "wasm32")]
 mod laser_web;
 mod lbrn;
+mod link;
+mod linkui;
 mod mcp;
 mod nest;
 #[cfg(not(target_arch = "wasm32"))]
@@ -830,6 +832,7 @@ impl eframe::App for Root {
                 let now = ctx.input(|i| i.time);
                 match r {
                     Ok(m) => app.toast(m, now),
+                    Err(e) if link::refused(&e) => app.help_link.show(link::usb_refused("", &e)),
                     Err(e) => app.error(format!("{}: {e}", if app.settings.device.controller == gcode::Controller::K40Nano { "K40" } else { "Galvo" }), now),
                 }
             } else if app.usb_job.is_some() {
@@ -838,7 +841,10 @@ impl eframe::App for Root {
         }
         // reported head positions are turned back into bed positions with the current Origin
         app.laser.axes = app.position_axes();
-        app.laser_tick(ctx.input(|i| i.time));
+        if app.laser_tick(ctx.input(|i| i.time)) {
+            // show it now, also when nobody moves the mouse
+            ctx.request_repaint();
+        }
         if app.laser.connected || app.laser.state.starts_with("Connecting") {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }

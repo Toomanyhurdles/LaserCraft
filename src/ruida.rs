@@ -386,8 +386,36 @@ pub fn file_name(name: &str) -> String {
 pub enum Via {
     /// The USB cable: its serial port.
     Usb(String),
-    /// The network: its address.
-    Net(String),
+    /// The network: its address, and the computer's network socket LaserCraft set up for its cable (or empty).
+    Net(String, String),
+}
+
+/// A packet for the network: the sum of its bytes, then the bytes, scrambled.
+fn packet(plain: &[u8]) -> Vec<u8> {
+    let data = swizzle(plain);
+    let sum = data.iter().fold(0u16, |s, b| s.wrapping_add(*b as u16));
+    let mut p = sum.to_be_bytes().to_vec();
+    p.extend(data);
+    p
+}
+
+/// The packet that asks a controller which one it is. It changes nothing in the laser.
+pub fn who_are_you() -> Vec<u8> {
+    let [hi, lo] = mem::CARD.to_be_bytes();
+    packet(&[0xDA, 0x00, hi, lo])
+}
+
+/// Does this answer to `who_are_you` come from a Ruida?
+pub fn is_ruida(answer: &[u8]) -> bool {
+    let clear: Vec<u8> = answer.iter().map(|b| unswizzle_byte(*b)).collect();
+    matches!(clear.as_slice(), [0xCC | 0xCF | 0xCE]) || clear.starts_with(&[0xCC, 0xDA, 0x01]) || clear.starts_with(&[0xDA, 0x01]) || other_key(answer).is_some()
+}
+
+/// A few older controllers scramble with another key: which one, going by how they say "taken" (0xCC).
+fn other_key(answer: &[u8]) -> Option<u8> {
+    let [b] = answer else { return None };
+    let key = b.wrapping_sub(1) ^ 0x4D;
+    [0x11, 0x38, 0x83, 0x34].contains(&key).then_some(key)
 }
 
 /// What to do with a connected Ruida.
@@ -430,6 +458,8 @@ pub enum Note {
     /// The work area the controller is set up for, mm.
     Bed(f64, f64),
     Problem(String),
+    /// It couldn't be connected: why, and what to do about it.
+    Trouble(crate::link::Trouble),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -439,6 +469,7 @@ pub use live::serve;
 mod live {
     use super::*;
     use crate::laser::{Cmd, Event};
+    use crate::link::{self, Trouble};
     use std::collections::VecDeque;
     use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
     use std::time::{Duration, Instant};
@@ -507,7 +538,7 @@ mod live {
         }
     }
 
-    fn open(via: &Via) -> Result<(Box<dyn Wire>, String), String> {
+    fn open(via: &Via) -> Result<(Box<dyn Wire>, String), Trouble> {
         match via {
             Via::Usb(name) => {
                 let p = serialport::new(name, 115_200).flow_control(serialport::FlowControl::Hardware).timeout(Duration::from_millis(500)).open().map_err(|e| usb_trouble(name, &e.to_string()))?;
@@ -515,28 +546,85 @@ mod live {
                 let _ = p.write_data_terminal_ready(true);
                 Ok((Box::new(Usb(p)), name.clone()))
             }
-            Via::Net(ip) => {
-                let s = std::net::UdpSocket::bind(("0.0.0.0", PORT_FROM_LASER)).map_err(|e| format!("Network port {PORT_FROM_LASER} is in use. Close LightBurn or RDWorks, then try again. ({e})"))?;
-                Ok((Box::new(Net(s, ip.trim().to_string())), ip.trim().to_string()))
+            Via::Net(ip, _) => {
+                let s = std::net::UdpSocket::bind(("0.0.0.0", PORT_FROM_LASER)).map_err(|e| Trouble {
+                    what: "Another program on this computer is already talking to the laser.".into(),
+                    todo: vec!["Close LightBurn, RDWorks, or another LaserCraft window, then press Try Again. Only one program at a time can talk to the laser.".into()],
+                    details: format!("network port {PORT_FROM_LASER}: {e}"),
+                    ..Default::default()
+                })?;
+                Ok((Box::new(Net(s, ip.clone())), ip.clone()))
             }
         }
     }
 
     /// Why the USB port didn't open, and what to do about it.
-    pub(super) fn usb_trouble(name: &str, e: &str) -> String {
+    pub(super) fn usb_trouble(name: &str, e: &str) -> Trouble {
+        if link::refused(e) {
+            let mut t = link::usb_refused(name, e);
+            t.todo.push("Don't want to do this? A network cable needs no permission: choose Network instead of USB cable in the Laser panel.".into());
+            return t;
+        }
         let l = e.to_lowercase();
-        if l.contains("permission") || l.contains("access is denied") {
-            if cfg!(target_os = "linux") {
-                format!("Linux doesn't let you use {name} yet. Open a terminal, type  sudo usermod -aG dialout $USER  and press Enter, then log out and in again.")
-            } else {
-                format!("{name} is in use. Close LightBurn or RDWorks, then try again.")
-            }
-        } else if l.contains("busy") || l.contains("lock") {
-            format!("Another program is using {name}. Close LightBurn, then try again.")
+        let (what, todo) = if l.contains("busy") || l.contains("lock") || l.contains("denied") || l.contains("temporarily") {
+            ("Another program is already using the laser's USB cable.".to_string(), "Close LightBurn, RDWorks, or another LaserCraft window, then press Try Again.")
         } else {
-            format!("Could not open {name}: {e}. Check that the laser is on and its USB cable is plugged in.")
+            (format!("The USB port {name} couldn't be opened."), "Check that the laser is on and its USB cable is plugged in at both ends. Unplug it, wait a few seconds, plug it in again, then press Try Again.")
+        };
+        Trouble { what, todo: vec![todo.into()], details: format!("USB {name}: {e}"), ..Default::default() }
+    }
+
+    /// The port opened, but there was no Ruida at the other end.
+    fn no_answer(via: &Via, e: &str) -> Trouble {
+        let details = |more: String| format!("{}: {e}{more}", match via {
+            Via::Usb(n) => format!("USB {n}"),
+            Via::Net(ip, _) => format!("network {ip}, port {PORT_TO_LASER}"),
+        });
+        if let Some(key) = e.strip_prefix(OTHER_KEY) {
+            return Trouble {
+                what: "The laser answered, but it speaks an older Ruida language that LaserCraft doesn't know yet.".into(),
+                todo: vec!["Press “Copy This Message” and send it to the maker of LaserCraft, with the model written on the laser's controller. Then it can be added.".into()],
+                details: details(format!(" ({key})")),
+                ..Default::default()
+            };
+        }
+        match via {
+            Via::Usb(name) => {
+                let ports = crate::laser::Laser::ports();
+                Trouble {
+                    what: format!("The USB cable works, but no Ruida laser answered on {name}."),
+                    todo: vec![
+                        "Is the laser on? Wait until its head has stopped moving, then press Try Again.".into(),
+                        "Is LightBurn or RDWorks open? Close it: only one program at a time can talk to the laser.".into(),
+                        "Many lasers have two USB sockets. One is for memory sticks. The cable goes in the other one, often marked PC or USB-B.".into(),
+                        if ports.len() > 1 { format!("There are {} USB devices of this kind here. Choose another one in the Laser panel: {}.", ports.len(), ports.join(", ")) } else { "Unplug the USB cable, wait a few seconds, and plug it in again.".into() },
+                    ],
+                    details: details(format!("; ports: {}", ports.join(", "))),
+                    ..Default::default()
+                }
+            }
+            Via::Net(ip, _) => match ip.parse() {
+                Ok(a) => {
+                    let l = link::look(a);
+                    link::why_no_answer(a, &l, details(format!("; {}", link::in_words(&l))))
+                }
+                Err(_) => bad_address(ip),
+            },
         }
     }
+
+    fn bad_address(ip: &str) -> Trouble {
+        Trouble {
+            what: format!("“{ip}” isn't a network address."),
+            todo: vec!["An address is four numbers with dots between them, like 192.168.1.100. It is shown on the laser's own screen, often under Menu, then IP or Network.".into()],
+            fixes: vec![crate::link::Fix::Find],
+            details: format!("address “{ip}”"),
+            ..Default::default()
+        }
+    }
+
+    /// Starts the error of a controller with another key.
+    const OTHER_KEY: &str = "other key ";
 
     /// Questions and commands on top of a wire.
     pub(super) struct Talk {
@@ -550,13 +638,10 @@ mod live {
         }
         /// Send whole commands. Over the network, wait until the controller has taken them.
         pub(super) fn tell(&mut self, plain: &[u8]) -> Result<(), String> {
-            let data = swizzle(plain);
             if !self.wire.packets() {
-                return self.wire.send(&data);
+                return self.wire.send(&swizzle(plain));
             }
-            let sum = data.iter().fold(0u16, |s, b| s.wrapping_add(*b as u16));
-            let mut packet = sum.to_be_bytes().to_vec();
-            packet.extend(data);
+            let packet = packet(plain);
             for _ in 0..6 {
                 self.wire.send(&packet)?;
                 let until = Instant::now() + Duration::from_millis(1500);
@@ -566,12 +651,42 @@ mod live {
                         [] => {}
                         [b] if unswizzle_byte(*b) == 0xCC => return Ok(()),
                         [b] if unswizzle_byte(*b) == 0xCF => break,
+                        // "still here", said by itself
+                        [b] if unswizzle_byte(*b) == 0xCE => {}
+                        // taken, with the answer in the same packet
+                        [b, more @ ..] if unswizzle_byte(*b) == 0xCC => {
+                            self.got.extend(more);
+                            return Ok(());
+                        }
                         // an answer that came late
                         more => self.got.extend(more),
                     }
                 }
             }
             Err("the laser isn't answering".into())
+        }
+        /// Over the network: is there a Ruida at all? Calls it a few times (a call can get lost, and the first one
+        /// also has to find the way), then throws away answers it still had for an earlier program.
+        pub(super) fn knock(&mut self, wait: Duration) -> Result<bool, String> {
+            if !self.wire.packets() {
+                return Ok(true);
+            }
+            let (until, mut turn) = (Instant::now() + wait, 0);
+            while Instant::now() < until {
+                // the "are you there?" of the protocol, and a question any controller answers
+                let call = if turn % 2 == 0 { packet(&[0xCE]) } else { who_are_you() };
+                turn += 1;
+                self.wire.send(&call)?;
+                let r = self.wire.receive(Duration::from_millis(400))?;
+                if let Some(key) = other_key(&r) {
+                    return Err(format!("{OTHER_KEY}{key:#04x}"));
+                }
+                if is_ruida(&r) {
+                    while !self.wire.receive(Duration::from_millis(150))?.is_empty() {}
+                    return Ok(true);
+                }
+            }
+            Ok(false)
         }
         /// Ask, and wait for an answer that starts with `head`. `None`: no answer in time (it's busy).
         fn ask(&mut self, plain: &[u8], head: &[u8], len: Option<usize>, wait: Duration) -> Result<Option<Vec<u8>>, String> {
@@ -650,6 +765,9 @@ mod live {
 
         /// Say hello: is there a Ruida on the other end?
         pub(super) fn hello(&mut self, send: &mut dyn FnMut(Event)) -> Result<(), String> {
+            if !self.talk.knock(self.wait * 6)? {
+                return Err("no answer".into());
+            }
             let until = Instant::now() + Duration::from_secs(4);
             let found = loop {
                 match self.talk.read(mem::STATUS, self.wait) {
@@ -660,7 +778,7 @@ mod live {
                 }
             };
             if !found {
-                return Err("No Ruida laser answered. Check that the laser is on, that the right port (or address) is chosen, and that LightBurn is closed.".into());
+                return Err("no answer to a question".into());
             }
             let card = self.talk.read(mem::CARD, self.wait)?;
             let bed = (self.talk.read(mem::BED_X, self.wait)?, self.talk.read(mem::BED_Y, self.wait)?);
@@ -912,26 +1030,50 @@ mod live {
     /// Talk to a Ruida until it's disconnected or lost. A command that isn't for a Ruida (another laser was
     /// chosen) is handed back.
     pub fn serve(via: Via, rx: &Receiver<Cmd>, send: &mut dyn FnMut(Event)) -> Option<Cmd> {
+        let trouble = |t: Trouble, send: &mut dyn FnMut(Event)| {
+            send(Event::Disconnected(t.what.clone()));
+            send(Event::Ruida(Note::Trouble(t)));
+        };
+        send(Event::Status { state: "Connecting…".into(), x: 0.0, y: 0.0, machine: true });
+        // (kept for the details: the cable's settings may have failed for a reason worth knowing)
+        let mut cable = String::new();
+        if let Via::Net(ip, socket) = &via {
+            let Ok(a) = ip.parse::<std::net::Ipv4Addr>() else {
+                trouble(bad_address(ip), send);
+                return None;
+            };
+            // calling ourselves can't work, and would only take time
+            if link::nets().iter().any(|n| n.ip == a) && socket.is_empty() {
+                trouble(no_answer(&via, "its address is this computer's own"), send);
+                return None;
+            }
+            if !socket.is_empty() {
+                if let Err(e) = link::wake_cable(socket, a) {
+                    cable = format!(" (cable {socket}: {e})");
+                }
+            }
+        }
         let (wire, name) = match open(&via) {
             Ok(w) => w,
-            Err(e) => {
-                send(Event::Disconnected(e.clone()));
-                send(Event::Ruida(Note::Problem(e)));
+            Err(t) => {
+                trouble(t, send);
                 return None;
             }
         };
         let mut s = Session::new(Talk::new(wire));
-        send(Event::Status { state: "Connecting…".into(), x: 0.0, y: 0.0, machine: true });
-        let r = s.hello(send).and_then(|_| {
-            send(Event::Connected(name));
-            send(Event::Ruida(Note::Ready));
-            serve_on(&mut s, rx, send)
-        });
-        match r {
+        if let Err(e) = s.hello(send) {
+            // let go of the port first: the window that opens now may want it
+            drop(s);
+            trouble(no_answer(&via, &format!("{e}{cable}")), send);
+            return None;
+        }
+        send(Event::Connected(name));
+        send(Event::Ruida(Note::Ready));
+        match serve_on(&mut s, rx, send) {
             Ok(back) => back,
             Err(e) => {
                 send(Event::Disconnected(e.clone()));
-                send(Event::Ruida(Note::Problem(format!("Not connected to the laser: {e}"))));
+                send(Event::Ruida(Note::Problem(format!("The connection to the laser was lost: {e}. If a job was running, look at the laser first. Then press Connect again."))));
                 None
             }
         }
@@ -1352,7 +1494,7 @@ mod tests {
             assert!(matches!(notes[2], Note::Ended { stopped: false, .. }), "{notes:?}");
             assert_eq!(states, ["Idle", "Run", "Idle"]);
             assert_eq!(p.lock().unwrap().count(&[0xD8, 0x00]), 1, "started once");
-            assert_eq!(p.lock().unwrap().got.iter().filter(|c| c[0] != 0xDA || c[1] != 0).cloned().collect::<Vec<_>>().concat(), j.concat(), "every byte arrived, in order");
+            assert_eq!(p.lock().unwrap().got.iter().filter(|c| c[0] != 0xCE && (c[0] != 0xDA || c[1] != 0)).cloned().collect::<Vec<_>>().concat(), j.concat(), "every byte arrived, in order");
         }
     }
 
@@ -1487,11 +1629,13 @@ mod tests {
 
     #[test]
     fn trouble_with_the_cable_is_explained() {
-        let e = super::live::usb_trouble("/dev/ttyUSB0", "Permission denied");
+        let t = super::live::usb_trouble("/dev/ttyUSB0", "Permission denied");
         if cfg!(target_os = "linux") {
-            assert!(e.contains("dialout"), "{e}");
+            assert_eq!(t.fixes, vec![crate::link::Fix::Allow("/dev/ttyUSB0".into())]);
+            assert!(t.by_hand.unwrap().contains("dialout"));
         }
-        assert!(super::live::usb_trouble("/dev/ttyUSB0", "Device or resource busy").contains("Close LightBurn"));
+        let t = super::live::usb_trouble("/dev/ttyUSB0", "Device or resource busy");
+        assert!(t.todo[0].contains("Close LightBurn") && t.fixes.is_empty(), "{t:?}");
         assert_eq!(file_name("  ½ "), "JOB");
         assert_eq!((file_name("Artboard 12").as_str(), file_name("7").as_str(), file_name("Door").as_str()), ("ARTBOA12", "JOB7", "DOOR"));
     }

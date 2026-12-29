@@ -33,6 +33,7 @@ pub fn all(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
     export(ctx, app);
     pdf_page(ctx, app);
     crate::matwin::all(ctx, app);
+    crate::linkui::window(ctx, app);
     toasts(ctx, app);
 }
 
@@ -1376,13 +1377,32 @@ fn toasts(ctx: &Context, app: &mut App) {
     }
     ctx.request_repaint_after(std::time::Duration::from_millis(250));
     let screen = ctx.content_rect();
-    egui::Area::new(egui::Id::unique("toasts")).anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -70.0)).order(egui::Order::Tooltip).interactable(false).show(ctx, |ui| {
-        let _ = screen;
-        for t in &app.toasts {
+    egui::Area::new(egui::Id::unique("toasts")).anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -70.0)).order(egui::Order::Tooltip).show(ctx, |ui| {
+        let wide = (screen.width() - 80.0).min(620.0);
+        for t in &mut app.toasts {
             let col = theme::colors(ui.visuals().dark_mode);
-            egui::Frame::popup(ui.style()).fill(if t.error { Color32::from_rgb(120, 36, 30) } else { col.panel }).show(ui, |ui| {
-                ui.label(RichText::new(&t.text).color(if t.error { Color32::WHITE } else { col.text }));
+            let r = egui::Frame::popup(ui.style()).fill(if t.error { Color32::from_rgb(120, 36, 30) } else { col.panel }).show(ui, |ui| {
+                ui.set_max_width(wide);
+                ui.horizontal_top(|ui| {
+                    let buttons = if t.error { 84.0 } else { 0.0 };
+                    ui.scope(|ui| {
+                        ui.set_max_width(wide - buttons);
+                        ui.add(egui::Label::new(RichText::new(&t.text).color(if t.error { Color32::WHITE } else { col.text })).wrap_mode(egui::TextWrapMode::Wrap));
+                    });
+                    if t.error {
+                        if ui.small_button("Copy").on_hover_text("Copy this message").clicked() {
+                            ui.ctx().copy_text(t.text.clone());
+                        }
+                        if ui.small_button("Close").clicked() {
+                            t.until = 0.0;
+                        }
+                    }
+                });
             });
+            // it waits while the mouse is on it
+            if t.until > 0.0 && r.response.contains_pointer() {
+                t.until = t.until.max(now + 3.0);
+            }
         }
     });
 }

@@ -227,6 +227,8 @@ pub struct Device {
     pub ip: String,
     /// A Ruida is reached over the network (`ip`) instead of its USB cable (`port`).
     pub by_network: bool,
+    /// The computer's network socket LaserCraft set up for a cable straight to the laser (or empty).
+    pub cable: String,
     /// The corner the head goes to when it homes (`origin`) was chosen by the user. A Ruida counts from it, so
     /// jobs would come out in the wrong place without it.
     pub home_set: bool,
@@ -253,7 +255,7 @@ pub struct Device {
 
 impl Default for Device {
     fn default() -> Self {
-        Device { controller: Controller::Grbl, ip: String::new(), by_network: false, home_set: false, opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
+        Device { controller: Controller::Grbl, ip: String::new(), by_network: false, cable: String::new(), home_set: false, opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
     }
 }
 

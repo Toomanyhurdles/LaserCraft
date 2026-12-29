@@ -1,6 +1,6 @@
 [package]
 name = "lasercraft"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 description = "LaserCraft: an open-source laser design and control app (LightBurn-compatible projects)"
 readme = "README.md"
@@ -44,6 +44,8 @@ arboard = { version = "3", default-features = false, features = ["image-data", "
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 serialport = { version = "4.10", default-features = false }
+# This computer's network addresses, for finding out why a laser on the network doesn't answer.
+if-addrs = "0.13"
 ureq = { version = "3", features = ["json"] }
 # Update checker: verifies downloads against GitHub's SHA-256.
 sha2 = "0.10"

@@ -283,7 +283,11 @@ fn worker(rx: Receiver<Cmd>, tx: Sender<Event>) {
                         send(Event::Connected(name));
                     }
                     Err(e) => {
+                        let e = e.to_string();
                         send(Event::Disconnected(format!("Could not open {name}: {e}")));
+                        if crate::link::refused(&e) {
+                            send(Event::Ruida(crate::ruida::Note::Trouble(crate::link::usb_refused(&name, &e))));
+                        }
                     }
                 },
                 Ok(Cmd::Disconnect) => {

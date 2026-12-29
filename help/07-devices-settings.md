@@ -21,15 +21,24 @@ Open **Settings** (gear icon, top right):
 
 1. In Settings, choose **Ruida** as the controller. Close LightBurn: only one program can use the laser at a time.
 2. In the Laser panel, choose the **Home corner**: the corner the head goes to when you turn the laser on, seen from the front.
-3. Turn the laser on, plug in its USB cable and press **Connect**. LaserCraft finds the port by itself. For a network cable, choose **Network** and type the address shown on the laser's screen.
+3. Turn the laser on, plug in its USB cable and press **Connect**. LaserCraft finds the port by itself. For a network cable, choose **Network** and see below. If something is in the way, a window says what, with a button that puts it right where LaserCraft can.
 4. Check it: press **Frame** and see that the head goes round the right place. If it is mirrored, choose another home corner.
 5. If the laser says its bed has another size, press **Use that size**.
 
 - **Stop** tells the laser to stop, but it goes through the computer and the cable. In an emergency use the laser's own stop button.
 - **Pause** and **Resume** work while a job runs. The time left is an estimate: the laser doesn't say how far it is.
-- **Linux: "doesn't let you use the port"**: open a terminal, type `sudo usermod -aG dialout $USER`, press Enter, then log out and in again. This is needed once.
+- **USB on Linux:** Linux keeps USB lasers closed until the computer's owner says yes. The first time, press **Allow the USB Laser** in the window that opens and type your computer password; LaserCraft then connects by itself. This is needed once. By hand instead: open a terminal, type `sudo usermod -aG dialout $USER`, press Enter, then restart the computer. To undo the button: delete `/etc/udev/rules.d/70-lasercraft.rules`.
 - **Max power** is used for cutting, and **Min power** where the head slows down for corners, like in LightBurn. Fills get their run-up from the laser.
 - To delete files stored in the laser, use its own control panel.
+
+### A Ruida laser on a network cable
+
+A network cable needs no permission, and is usually steadier than USB. In the Laser panel, choose **Network**.
+
+- **The laser and the computer need different addresses.** The first three numbers are the same, the last one is not: for example 192.168.1.100 for the laser and 192.168.1.50 for the computer. In LaserCraft, type the **laser's** address: it is on the laser's own screen, often under Menu, then IP or Network.
+- **The cable goes straight from the computer to the laser** (Linux): press **Connect**, then **Set Up the Cable** in the window that opens. LaserCraft gives the computer's network socket the right address. Wi-Fi and internet stay as they are, and with another cable in the socket the computer's own settings count again. **Undo** in the Laser panel removes it. On Windows and macOS, set the address of the network socket by hand in the computer's network settings.
+- **The laser is plugged into your internet box (router):** press **Find**. LaserCraft asks the addresses on your home network which one is a Ruida laser, and connects to it. If nothing is found, compare the first three numbers of the laser's address with the computer's; if they differ, change them on the laser's own screen.
+- Close LightBurn and RDWorks first: the laser talks to one program at a time.
 
 ## K40 lasers (M2 Nano board)
 
@@ -40,7 +49,7 @@ Choose **K40 (Lihuiyu M2 Nano)** as the controller and pick your **Board** (prin
 - The board only switches the laser on and off: set the power with the knob on the machine. Each layer's speed is used.
 - **Unlock rail** (Laser panel) lets you push the head by hand.
 - **Save G-code** writes an **.egv** file, the format K40 Whisperer and LaserDRW use.
-- **Linux**: the packages let your user use the laser. Installed from the tarball? Copy `70-lasercraft-k40.rules` to `/etc/udev/rules.d/`, run `sudo udevadm control --reload`, and plug the laser in again.
+- **Linux**: if Linux doesn't allow the laser yet, a window opens: press **Allow the USB Laser** and type your computer password, once.
 - **Windows**: install the **WinUSB** driver for the laser once, with Zadig (choose the "USB-EPP/I2C... CH341A" device, USB ID 1A86 5512). This replaces the LaserDRW driver.
 
 This support comes from the open-source K40 Whisperer and hasn't been tested on every board; try a slow, low-power job first.
@@ -55,7 +64,7 @@ Choose **EZCad2 / JCZ** as the controller for fiber, UV and CO2 galvo markers wi
 - **Orientation**: if Frame traces the outline turned or mirrored, change Flip X, Flip Y or Swap X/Y.
 - **Frame** traces the job's outline with the red pointer for about 20 seconds (Stop ends it sooner). If the pointer doesn't land where the laser marks, mark a small test square, frame it, and enter the difference as the **Red pointer offset**. **Start** marks the job. **Stop** stops at once.
 - Each layer's **speed**, **power** and **frequency** (in Hz, e.g. 30000 for 30 kHz) are used. Travel speed, laser on/off/corner delays and MOPA pulse width are in Settings.
-- **Windows**: install the WinUSB driver for the board once, with Zadig. **Linux**: the packages allow your user to use it (tarball users copy `70-lasercraft-k40.rules` as described for the K40).
+- **Windows**: install the WinUSB driver for the board once, with Zadig. **Linux**: press **Allow the USB Laser** if the window for it opens, as described for the K40.
 
 This support follows the open-source MeerK40t project's galvo driver and **hasn't been tested on a real machine yet**: start with a small test at low power, and keep a hand near the emergency stop.
 

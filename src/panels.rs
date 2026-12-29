@@ -1350,6 +1350,8 @@ fn ruida_connection(ui: &mut Ui, app: &mut App) {
     let now = ui.input(|i| i.time);
     let mut save = false;
     #[cfg(not(target_arch = "wasm32"))]
+    let mut find = false;
+    #[cfg(not(target_arch = "wasm32"))]
     ui.horizontal(|ui| {
         let busy = app.laser.connected || app.laser.state.starts_with("Connecting");
         ui.add_enabled_ui(!busy, |ui| {
@@ -1360,6 +1362,7 @@ fn ruida_connection(ui: &mut Ui, app: &mut App) {
             });
             if d.by_network {
                 save |= ui.add(egui::TextEdit::singleline(&mut d.ip).hint_text("192.168.1.100").desired_width(110.0)).on_hover_text("The laser's network address, shown on its own screen").lost_focus();
+                find = ui.button("Find").on_hover_text("Look for the laser on your home network").clicked();
             } else {
                 let shown = if d.port.is_empty() { "find it for me".to_string() } else { d.port.clone() };
                 egui::ComboBox::from_id_salt("ruida_port").width(118.0).selected_text(shown).show_ui(ui, |ui| {
@@ -1374,6 +1377,22 @@ fn ruida_connection(ui: &mut Ui, app: &mut App) {
             app.ports = Laser::ports();
         }
     });
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if find {
+            app.find_laser();
+        }
+        if app.settings.device.by_network && !app.settings.device.cable.is_empty() && !app.laser.connected {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("The cable straight to the laser is set up.").size(11.0).color(col.weak));
+                if ui.small_button("Undo").on_hover_text("Give the computer's network socket its own settings back").clicked() {
+                    app.settings.device.cable.clear();
+                    std::thread::spawn(crate::link::undo_cable);
+                    save = true;
+                }
+            });
+        }
+    }
     #[cfg(target_arch = "wasm32")]
     ui.label("A Ruida laser can't be connected from the browser. Use Save RD File, or the desktop program.");
     if app.settings.device.home_set {

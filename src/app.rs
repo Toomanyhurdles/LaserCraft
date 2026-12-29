@@ -460,6 +460,8 @@ pub struct App {
     pub materials_dirty: bool,
     pub save_material: Option<crate::matwin::SaveMaterial>,
     pub win_nest: bool,
+    /// The window that helps when a laser can't be connected.
+    pub help_link: crate::linkui::Help,
     /// Check Spelling.
     pub win_spell: bool,
     pub spell: crate::spell::Speller,
@@ -684,14 +686,25 @@ impl App {
             autosave_warned: false,
             nest_job: None,
             nest_result: None,
+            help_link: Default::default(),
         }
     }
 
     pub fn toast(&mut self, text: impl Into<String>, now: f64) {
-        self.toasts.push(Toast { text: text.into(), until: now + 4.0, error: false });
+        self.message(text.into(), now, false);
     }
     pub fn error(&mut self, text: impl Into<String>, now: f64) {
-        self.toasts.push(Toast { text: text.into(), until: now + 7.0, error: true });
+        self.message(text.into(), now, true);
+    }
+    /// Show a message at the bottom, long enough to read it. (It also waits while the mouse is on it.)
+    fn message(&mut self, text: String, now: f64, error: bool) {
+        let long = text.chars().count() as f64;
+        let until = now + if error { (8.0 + long / 10.0).min(40.0) } else { 3.0 + long / 20.0 };
+        self.toasts.retain(|t| t.text != text);
+        self.toasts.push(Toast { text, until, error });
+        if self.toasts.len() > 5 {
+            self.toasts.remove(0);
+        }
     }
 
     /// Call before changing the document.

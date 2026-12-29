@@ -70,10 +70,10 @@ impl App {
                 let d = &mut self.settings.device;
                 let via = if d.by_network {
                     if d.ip.trim().is_empty() {
-                        self.error("Type the laser's network address first (it is shown on the laser's own screen).", now);
+                        self.find_laser();
                         return;
                     }
-                    ruida::Via::Net(d.ip.trim().to_string())
+                    ruida::Via::Net(d.ip.trim().to_string(), d.cable.clone())
                 } else {
                     // the port it had last time, or the one that looks like a Ruida
                     if d.port.is_empty() || !Laser::ports().contains(&d.port) {
@@ -81,7 +81,16 @@ impl App {
                     }
                     if d.port.is_empty() {
                         self.ports = Laser::ports();
-                        self.error("No Ruida laser found on USB. Turn the laser on, plug in its USB cable, then press Connect again.", now);
+                        self.help_link.show(crate::link::Trouble {
+                            what: "No Ruida laser found on a USB cable.".into(),
+                            todo: vec![
+                                "Switch the laser on, and plug its USB cable in at both ends.".into(),
+                                "Many lasers have two USB sockets. One is for memory sticks. The cable goes in the other one, often marked PC.".into(),
+                                "Then press Try Again.".into(),
+                            ],
+                            details: format!("USB ports: {}", if self.ports.is_empty() { "none".into() } else { self.ports.join(", ") }),
+                            ..Default::default()
+                        });
                         return;
                     }
                     ruida::Via::Usb(d.port.clone())
@@ -345,9 +354,9 @@ impl App {
         self.job = Some(job);
     }
 
-    /// Once a frame: news from the laser, and is the job done?
-    pub fn laser_tick(&mut self, now: f64) {
-        self.laser.poll();
+    /// Once a frame: news from the laser, and is the job done? True: something changed.
+    pub fn laser_tick(&mut self, now: f64) -> bool {
+        let news = self.laser.poll();
         while let Some(n) = self.laser.notes.pop_front() {
             self.laser_note(n, now);
         }
@@ -359,11 +368,16 @@ impl App {
                 self.job_ended(now - start, true, now);
             }
         }
+        news
     }
 
     pub(crate) fn laser_note(&mut self, n: Note, now: f64) {
         match n {
-            Note::Ready => {}
+            Note::Ready => {
+                self.help_link.solved();
+                self.toast("Connected to the laser.", now);
+            }
+            Note::Trouble(t) => self.help_link.show(t),
             Note::Sending(a, b) => self.work.sending = Some((a, b)),
             Note::Sent => {
                 self.work.sending = None;
