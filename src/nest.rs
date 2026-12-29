@@ -13,7 +13,7 @@
 //! the best layout is kept. Written for LaserCraft (GPL-3.0-or-later); no other nesting code was used.
 
 use crate::geom::*;
-use crate::model::{Document, Shape};
+use crate::model::{Document, Shape, ShapeKind};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -63,11 +63,13 @@ pub struct NestSettings {
     pub more_sheets: bool,
     /// A shape inside another selected one belongs to it: they move as one part.
     pub together: bool,
+    /// A shape made of separate pieces (an imported drawing is one for each color) is taken apart first.
+    pub pieces: bool,
 }
 
 impl Default for NestSettings {
     fn default() -> Self {
-        NestSettings { sheet: SheetChoice::WorkArea, spacing: 2.0, margin: 2.0, rotations: Rotations::Quarter, step: 15.0, mirror: false, in_holes: false, copies: 1, fill: false, fine: false, time_limit: 10.0, more_sheets: true, together: true }
+        NestSettings { sheet: SheetChoice::WorkArea, spacing: 2.0, margin: 2.0, rotations: Rotations::Quarter, step: 15.0, mirror: false, in_holes: false, copies: 1, fill: false, fine: false, time_limit: 10.0, more_sheets: true, together: true, pieces: true }
     }
 }
 
@@ -554,6 +556,124 @@ pub fn prepare_on(doc: &Document, sel: &[usize], bed: BBox, home: [u8; 2], setti
     let max_sheets = if settings.more_sheets && !settings.fill && settings.sheet == SheetChoice::WorkArea { MAX_SHEETS } else { 1 };
     let near = |k: u8| if k == 2 { -1.0 } else { 1.0 };
     Ok(Job { parts, sheet, taken, max_sheets, near: (near(home[0]), near(home[1])), settings: settings.clone() })
+}
+
+/// Take apart the selected shapes that are made of separate pieces, so each piece can be nested by itself. Holes and
+/// lines inside an outline stay with it, and so do open lines that touch. A filled drawing (engraving) stays whole,
+/// except for what lies on different panels when it goes `together` with them. Returns the new selection and how many
+/// shapes were taken apart.
+pub fn take_apart(doc: &mut Document, sel: &[usize], together: bool) -> (Vec<usize>, usize) {
+    // pieces of one path, as lists of the numbers of its outlines
+    const MOST: usize = 3000;
+    let tied = |doc: &Document, id: u64| doc.offsets.iter().any(|o| o.source == id || o.result == id) || crate::relations::array_of(doc, id).is_some();
+    let is_line = |doc: &Document, s: &Shape| doc.cuts.iter().find(|c| c.index == s.layer).is_none_or(|c| c.mode == crate::model::CutMode::Line);
+    let mut count = 0;
+    let mut sel = sel.to_vec();
+    for line in [true, false] {
+        // where engraving can lie: the outlines there are by now
+        let hosts: Vec<(usize, Vec<P2>, BBox)> = if line || !together {
+            Vec::new()
+        } else {
+            sel.iter().filter(|i| is_line(doc, &doc.shapes[**i])).flat_map(|&i| doc.shapes[i].world_outline(0.1).into_iter().filter(|l| is_closed(l)).map(move |l| (i, l))).map(|(i, l)| {
+                let b = BBox::from_points(&l);
+                (i, l, b)
+            }).collect()
+        };
+        let mut todo = sel.clone();
+        todo.sort_unstable();
+        for i in todo.into_iter().rev() {
+            let s = &doc.shapes[i];
+            let ShapeKind::Path(pd) = &s.kind else { continue };
+            if is_line(doc, s) != line || s.locked || tied(doc, s.id) || (!line && hosts.is_empty()) {
+                continue;
+            }
+            let comps = pd.components();
+            if comps.len() < 2 || comps.len() > MOST {
+                continue;
+            }
+            let outs: Vec<(Vec<Vec<P2>>, BBox, bool)> = comps
+                .iter()
+                .map(|c| {
+                    let l = Shape::new(ShapeKind::Path(c.clone()), s.xform, s.layer).world_outline(0.1);
+                    let b = BBox::from_points(l.iter().flatten());
+                    let closed = l.iter().any(|l| is_closed(l));
+                    (l, b, closed)
+                })
+                .collect();
+            let inside = |a: usize, ring: &[P2], b: &BBox| b.contains_box(&outs[a].1) && outs[a].0.iter().flatten().all(|p| point_in_rings(*p, std::slice::from_ref(&ring.to_vec())));
+            let mut of: Vec<usize> = (0..comps.len()).collect();
+            if line {
+                fn root(of: &[usize], mut a: usize) -> usize {
+                    while of[a] != a {
+                        a = of[a];
+                    }
+                    a
+                }
+                for a in 0..comps.len() {
+                    for b in 0..comps.len() {
+                        if a == b || root(&of, a) == root(&of, b) || !outs[a].1.expand(0.1).intersects(&outs[b].1) {
+                            continue;
+                        }
+                        let within = outs[b].2 && outs[b].0.iter().filter(|r| is_closed(r)).any(|r| inside(a, r, &outs[b].1));
+                        let touch = !outs[a].2 && crate::distance::gap(&outs[a].0, &outs[b].0, crate::distance::From::Edges, crate::distance::Along::Straight, None).is_some_and(|g| g.size <= 0.1);
+                        if within || touch {
+                            let (ra, rb) = (root(&of, a), root(&of, b));
+                            of[ra] = rb;
+                        }
+                    }
+                }
+                of = (0..comps.len()).map(|a| root(&of, a)).collect();
+            } else {
+                // by the panel they lie on; what lies on none stays one drawing
+                of = (0..comps.len()).map(|a| hosts.iter().find(|h| h.0 != i && inside(a, &h.1, &h.2)).map(|h| h.0 + 1).unwrap_or(0)).collect();
+            }
+            let mut keys: Vec<usize> = Vec::new();
+            of.iter().for_each(|k| {
+                if !keys.contains(k) {
+                    keys.push(*k);
+                }
+            });
+            if keys.len() < 2 {
+                continue;
+            }
+            // tabs and start points go with the piece they're on
+            let near = |p: &P2| {
+                let q = s.xform.apply(*p);
+                (0..comps.len()).min_by(|a, b| {
+                    let d = |k: usize| outs[k].0.iter().filter(|l| l.len() > 1).map(|l| crate::toolpath::project(l, q).1).fold(f64::MAX, f64::min);
+                    d(*a).total_cmp(&d(*b))
+                })
+            };
+            let own = |list: &[P2], k: usize| list.iter().filter(|p| near(p).is_some_and(|c| of[c] == k)).copied().collect::<Vec<P2>>();
+            let made: Vec<Shape> = keys
+                .iter()
+                .map(|k| {
+                    let mut path = crate::model::PathData::default();
+                    for c in (0..comps.len()).filter(|c| of[*c] == *k) {
+                        let base = path.verts.len();
+                        path.verts.extend(comps[c].verts.iter().cloned());
+                        path.prims.extend(comps[c].prims.iter().map(|p| crate::model::Prim { a: p.a + base, b: p.b + base, ..p.clone() }));
+                    }
+                    let mut n = Shape { kind: ShapeKind::Path(path), tabs: own(&s.tabs, *k), starts: own(&s.starts, *k), ..s.clone() };
+                    n.renew_ids();
+                    n
+                })
+                .collect();
+            count += 1;
+            let n = made.len();
+            doc.shapes.splice(i..=i, made);
+            let mut new: Vec<usize> = Vec::new();
+            for &k in &sel {
+                match k.cmp(&i) {
+                    std::cmp::Ordering::Less => new.push(k),
+                    std::cmp::Ordering::Equal => new.extend(i..i + n),
+                    std::cmp::Ordering::Greater => new.push(k + n - 1),
+                }
+            }
+            sel = new;
+        }
+    }
+    (sel, count)
 }
 
 /// The most artboards one nest fills.
@@ -1341,6 +1461,44 @@ mod tests {
         for (panel, hole) in [(0, 1), (3, 4)] {
             assert!((from(&doc, panel, hole) - from(&before, panel, hole)).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn an_imported_drawing_is_taken_apart_into_its_parts() {
+        use crate::model::PathData;
+        let ring = |x: f64, y: f64, w: f64, h: f64| vec![p2(x, y), p2(x + w, y), p2(x + w, y + h), p2(x, y + h), p2(x, y)];
+        let mut doc = Document::default();
+        boarded(&mut doc, 400.0, 300.0, 1);
+        doc.cuts = vec![CutSetting::new(0), CutSetting { mode: crate::model::CutMode::Fill, ..CutSetting::new(1) }];
+        // as an SVG import makes it: all red outlines in one shape, all blue ones in another
+        let red = [
+            ring(0.0, 0.0, 100.0, 60.0),
+            ring(10.0, 10.0, 8.0, 8.0), // a hole in the first panel
+            ring(120.0, 0.0, 100.0, 60.0),
+            // a part drawn as two open lines that meet
+            vec![p2(240.0, 0.0), p2(280.0, 0.0), p2(280.0, 40.0)],
+            vec![p2(280.0, 40.0), p2(240.0, 40.0), p2(240.0, 0.0)],
+        ];
+        // engraving on both panels, and a drawing of two pieces that lies on neither
+        let blue = [ring(30.0, 20.0, 20.0, 5.0), ring(60.0, 20.0, 20.0, 5.0), ring(140.0, 20.0, 20.0, 5.0), ring(300.0, 100.0, 10.0, 10.0), ring(320.0, 100.0, 10.0, 10.0)];
+        let mut r = Shape::new(ShapeKind::Path(PathData::from_polylines(&red)), Xform::translate(5.0, 5.0), 0);
+        r.tabs = vec![p2(170.0, 0.0)];
+        doc.shapes = vec![r, Shape::new(ShapeKind::Path(PathData::from_polylines(&blue)), Xform::translate(5.0, 5.0), 1)];
+        let before: Vec<BBox> = doc.shapes.iter().map(|s| s.bbox()).collect();
+        let (sel, n) = take_apart(&mut doc, &[0, 1], true);
+        assert_eq!(n, 2);
+        assert_eq!(doc.shapes.len(), 6, "two panels and a part, engraving for each panel, and a drawing");
+        assert_eq!(sel.len(), 6);
+        // nothing moved, and the tab is on the second panel only
+        let all = |r: std::ops::Range<usize>| r.map(|i| doc.shapes[i].bbox()).fold(BBox::EMPTY, |a, b| a.union(&b));
+        assert!(all(0..3).min.dist(before[0].min) < 1e-9 && all(3..6).max.dist(before[1].max) < 1e-9);
+        assert_eq!(doc.shapes.iter().filter(|s| !s.tabs.is_empty()).map(|s| s.bbox().min.x).collect::<Vec<_>>(), [125.0]);
+        let parts = gather(&doc, &sel, true);
+        let mut sizes: Vec<usize> = parts.iter().map(|p| p.0.len()).collect();
+        sizes.sort();
+        assert_eq!(sizes, [1, 1, 2, 2], "each panel with its engraving, the part, the drawing");
+        // once apart, there is nothing more to do
+        assert_eq!(take_apart(&mut doc, &sel, true).1, 0);
     }
 
     #[test]

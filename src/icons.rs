@@ -17,7 +17,7 @@ pub enum Icon {
     Pen, Arc, Star, Trim, Tabs, MaskIn, MaskOut, TestGrid, Materials, TextPath, TextCircle, Warp, Bolden, Stencil, Generators, Fillet, Barcode, NodeSmooth, NodeCorner, NodeLine, NodeCurve, NodeInsert, NodeBreak,
     CircArray, Wand, Lasso, SelOutline, NewTab, DuplicateTab, CloseTab, Dimension,
     Relate, Construction, MirrorLine, PathPattern, AlignPath, Join, Help, Tour, VarText, Camera, Rotary, Nest, PlayPreview,
-    FrameShape, GoOrigin, SendFile, FileList, Position, StartPoint, Marker, TextFlow, PartDistance, NewBoard, DuplicateBoard, AddBoards, TidyBoards,
+    FrameShape, GoOrigin, SendFile, FileList, Position, StartPoint, Marker, TextFlow, PartDistance, Spelling, NewBoard, DuplicateBoard, AddBoards, TidyBoards,
 }
 
 pub struct Pal {
@@ -669,6 +669,13 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, pal: &Pal) {
                 let pts = vec![p(0.1, *y + 0.12), p(0.55, *y + 0.24), p(0.9, *y + 0.1), p(0.45, *y - 0.02)];
                 painter.add(Shape::convex_polygon(pts, if i == 2 { pal.soft } else { Color32::TRANSPARENT }, if i == 2 { ac } else { thin }));
             }
+        }
+        Icon::Spelling => {
+            // a letter, a wavy line and a tick
+            line(&[(0.08, 0.6), (0.28, 0.08), (0.48, 0.6)], st);
+            line(&[(0.15, 0.42), (0.41, 0.42)], st);
+            line(&[(0.05, 0.84), (0.15, 0.74), (0.25, 0.84), (0.35, 0.74), (0.45, 0.84)], ac);
+            line(&[(0.56, 0.6), (0.7, 0.8), (0.95, 0.35)], ac);
         }
         Icon::TextFlow => {
             // letters one below the other, and an arrow down

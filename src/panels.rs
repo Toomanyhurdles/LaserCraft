@@ -761,6 +761,7 @@ fn properties(ui: &mut Ui, app: &mut App) {
     let i = app.sel[0];
     let mut kind = app.doc.shapes[i].kind.clone();
     let mut changed = false;
+    let mut add_word: Option<String> = None;
     let mut layer = app.doc.shapes[i].layer;
     ui.horizontal(|ui| {
         ui.label("Layer");
@@ -790,12 +791,17 @@ fn properties(ui: &mut Ui, app: &mut App) {
         }
         ShapeKind::Text { text, height, backup, font, style } => {
             ui.label("Text");
-            let resp = ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY));
+            let wrong = if app.settings.spell.on { app.spell.wrong(text, style.variable, &app.settings.spell) } else { Vec::new() };
+            let seen = text.clone();
+            let resp = crate::spell::text_box(ui, text, &wrong, &seen);
             if app.canvas.focus_text {
                 resp.request_focus();
                 app.canvas.focus_text = false;
             }
             let mut redraw = resp.changed();
+            if !redraw && crate::spell::under_box(ui, text, &wrong, &mut app.spell, &app.settings, &mut add_word) {
+                redraw = true;
+            }
             let mut spec = crate::fonts::FontSpec::parse(font);
             let before = spec.clone();
             ui.horizontal(|ui| {
@@ -1058,6 +1064,10 @@ fn properties(ui: &mut Ui, app: &mut App) {
         }
         _ => {}
     }
+    if let Some(w) = add_word {
+        let now = ui.input(|i| i.time);
+        app.add_word(&w, now);
+    }
     if changed {
         if !app.canvas.prop_drag {
             app.checkpoint();
@@ -1213,6 +1223,11 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         ui.separator();
     }
     let ruida = kind == Controller::Ruida;
+    // the last chance to see a spelling mistake before it is burned
+    let bad = app.misspelled_here();
+    if bad > 0 && ui.link(RichText::new(format!("{bad} word{} may be misspelled. Check spelling\u{2026}", if bad == 1 { "" } else { "s" })).color(crate::spell::WRONG)).clicked() {
+        run.push(Action::CheckSpelling);
+    }
     // places marked to be cut again
     if !app.marks().is_empty() {
         let label = match app.recut_plan() {

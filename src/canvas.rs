@@ -1316,6 +1316,8 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
         }
     }
 
+    crate::spell::draw(app, &painter, &|p| tf.s(p));
+
     // two parts and the distance between them
     if app.tool == Tool::Distance {
         let on = raw_world.and_then(|w| app.hit_test(w, zoom));

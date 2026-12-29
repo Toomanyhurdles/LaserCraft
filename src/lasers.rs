@@ -416,7 +416,7 @@ impl App {
         self.job_finished_after = Some(seconds);
         let board = self.work.board.take();
         if std::mem::take(&mut self.work.recut) {
-            self.toast("The recut is finished. Check the sheet. The marks stay until you clear them, so you can cut there again.", now);
+            self.toast("The recut is finished. The marks stay until you clear them.", now);
             return;
         }
         if let (Some(id), true) = (board, ok) {

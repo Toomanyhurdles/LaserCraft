@@ -2007,6 +2007,7 @@ dependencies = [
  "directories",
  "eframe",
  "egui",
+ "encoding_rs",
  "fontdb",
  "geo",
  "image 0.25.10",

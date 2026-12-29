@@ -28,6 +28,7 @@ pub fn all(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
     crate::boardui::files_window(ctx, app);
     nest(ctx, app);
     crate::recut::dialog(ctx, app);
+    crate::spell::window(ctx, app);
     recover(ctx, app);
     export(ctx, app);
     pdf_page(ctx, app);
@@ -1404,10 +1405,17 @@ fn nest(ctx: &Context, app: &mut App) {
     let stale = app.nest_result.as_ref().map(|(_, rev)| *rev != app.rev).unwrap_or(false);
     let n_sel = app.sel.len();
     // (counted once for a selection, not every frame)
-    let key = (app.rev, app.sel.len(), app.sel.iter().fold(0u64, |h, i| h.wrapping_mul(31).wrapping_add(*i as u64)), app.settings.nest.together, app.settings.nest.sheet == SheetChoice::LastSelected);
+    let key = (app.rev, app.sel.len(), app.sel.iter().fold(0u64, |h, i| h.wrapping_mul(31).wrapping_add(*i as u64)), app.settings.nest.together, app.settings.nest.sheet == SheetChoice::LastSelected, app.settings.nest.pieces);
     if app.nest_count.as_ref().is_none_or(|(k, _)| *k != key) {
         let sel = if key.4 && n_sel > 0 { &app.sel[..n_sel - 1] } else { &app.sel[..] };
-        app.nest_count = Some((key, crate::nest::gather(&app.doc, sel, key.3).len()));
+        let n = if key.5 {
+            let mut d = Document { shapes: app.doc.shapes.clone(), cuts: app.doc.cuts.clone(), offsets: app.doc.offsets.clone(), arrays: app.doc.arrays.clone(), ..Default::default() };
+            let (sel, _) = crate::nest::take_apart(&mut d, sel, key.3);
+            crate::nest::gather(&d, &sel, key.3).len()
+        } else {
+            crate::nest::gather(&app.doc, sel, key.3).len()
+        };
+        app.nest_count = Some((key, n));
     }
     let n_parts = app.nest_count.as_ref().map(|c| c.1 + usize::from(key.4 && n_sel > 0));
     egui::Window::new("Nest").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(440.0).default_height(560.0_f32.min(fit_h(ctx))).show(ctx, |ui| {
@@ -1424,6 +1432,9 @@ fn nest(ctx: &Context, app: &mut App) {
             ui.add_enabled_ui(s.sheet == SheetChoice::WorkArea && !s.fill, |ui| {
                 save |= ui.checkbox(&mut s.more_sheets, "Put it on more artboards").on_hover_text("On the empty artboards after this one, of the same size. New ones are added when needed").changed();
             });
+            ui.end_row();
+            ui.label("Drawings of many pieces");
+            save |= ui.checkbox(&mut s.pieces, "Nest each piece by itself").on_hover_text("An imported drawing is often one shape made of many parts. If some pieces must stay together, group them first").changed();
             ui.end_row();
             ui.label("Shapes inside others");
             save |= ui.checkbox(&mut s.together, "Keep them together").on_hover_text("Holes and engraving stay in their place on a panel. Turn this off to nest every shape by itself").changed();
@@ -1483,7 +1494,7 @@ fn nest(ctx: &Context, app: &mut App) {
             ui.horizontal(|ui| {
                 start = ui.add_enabled(n_sel > 0, egui::Button::new(RichText::new("Nest").strong())).on_disabled_hover_text("Select the shapes to nest first").clicked();
                 let text = match n_parts {
-                    Some(p) if p != n_sel => format!("{n_sel} shapes selected, as {p} part{}", if p == 1 { "" } else { "s" }),
+                    Some(p) if p != n_sel => format!("{n_sel} shape{} selected, {p} part{}", if n_sel == 1 { "" } else { "s" }, if p == 1 { "" } else { "s" }),
                     _ => format!("{n_sel} shape{} selected", if n_sel == 1 { "" } else { "s" }),
                 };
                 ui.label(RichText::new(text).weak());
@@ -1520,6 +1531,21 @@ fn nest(ctx: &Context, app: &mut App) {
             j.stop.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     }
+    if start && app.settings.nest.pieces {
+        // the sheet shape, selected last, stays as it is
+        let last = (app.settings.nest.sheet == SheetChoice::LastSelected).then(|| app.sel.last().and_then(|i| app.doc.shapes.get(*i)).map(|s| s.id)).flatten();
+        let was = (app.doc.clone(), app.sel.clone());
+        let parts: Vec<usize> = app.sel.iter().copied().filter(|i| app.doc.shapes.get(*i).is_some_and(|s| Some(s.id) != last)).collect();
+        let (mut sel, n) = crate::nest::take_apart(&mut app.doc, &parts, app.settings.nest.together);
+        if n > 0 {
+            sel.extend(last.and_then(|id| app.index_of_id(id)));
+            app.sel = sel;
+            app.undo.push(was);
+            app.redo.clear();
+            app.touch();
+            app.nest_apart = Some(app.rev);
+        }
+    }
     if start {
         match crate::nest::prepare_on(&app.doc, &app.sel, app.board_rect(), app.settings.device.origin, &app.settings.nest) {
             Ok(job) => {
@@ -1531,7 +1557,10 @@ fn nest(ctx: &Context, app: &mut App) {
     }
     if apply {
         if let Some((r, _)) = app.nest_result.take() {
-            app.checkpoint();
+            // taking drawings apart and nesting them is one step to undo
+            if app.nest_apart.take() != Some(app.rev) {
+                app.checkpoint();
+            }
             let sel = crate::nest::apply(&mut app.doc, &r);
             app.sel = sel;
             app.touch();
@@ -1539,11 +1568,16 @@ fn nest(ctx: &Context, app: &mut App) {
                 app.canvas.pending_fit = Some(app.doc.extent());
             }
             let n = r.placed.len();
+            open = false;
             app.toast(format!("Nested {n} part{} on {}", if n == 1 { "" } else { "s" }, if r.sheets > 1 { format!("{} artboards", r.sheets) } else { "the artboard".into() }), now);
         }
     }
-    if cancel {
+    if cancel || !open {
         app.nest_result = None;
+        // drawings that were taken apart for it are put back
+        if app.nest_apart.take() == Some(app.rev) {
+            app.run(crate::actions::Action::Undo, ctx);
+        }
     }
     if !open {
         app.win_nest = false;

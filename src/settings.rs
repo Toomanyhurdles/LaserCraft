@@ -159,6 +159,8 @@ pub struct Settings {
     pub nest: crate::nest::NestSettings,
     /// How marked places are cut again (passes, speed, power).
     pub recut: crate::recut::How,
+    /// Spell check: on or off, the language and the user's own words.
+    pub spell: crate::spell::SpellSettings,
     /// Start from (absolute / user origin / current position), the job's anchor point and the user origin.
     pub job_start: crate::gcode::JobStart,
     /// How many Colony tiles this user has made (the next one is "Ant #count+1").
@@ -250,6 +252,7 @@ impl Default for Settings {
             check_updates: true,
             nest: Default::default(),
             recut: Default::default(),
+            spell: Default::default(),
             job_start: Default::default(),
             colony_count: 0,
             selection_cad_style: true,
@@ -328,6 +331,8 @@ impl Settings {
             "camera": serde_json::to_value(&self.camera).unwrap_or(Value::Null),
             "check_updates": self.check_updates,
             "nest": serde_json::to_value(&self.nest).unwrap_or(Value::Null),
+            "recut": serde_json::to_value(self.recut).unwrap_or(Value::Null),
+            "spell": serde_json::to_value(&self.spell).unwrap_or(Value::Null),
             "job_start": serde_json::to_value(self.job_start).unwrap_or(Value::Null),
             "colony_count": self.colony_count,
             "selection_cad_style": self.selection_cad_style,
@@ -422,6 +427,12 @@ impl Settings {
             s.nest = n;
         }
         s.colony_count = v.get("colony_count").and_then(|c| c.as_u64()).unwrap_or(0).min(u32::MAX as u64 - 1) as u32;
+        if let Some(r) = v.get("recut").and_then(|r| serde_json::from_value::<crate::recut::How>(r.clone()).ok()) {
+            s.recut = r.sane();
+        }
+        if let Some(p) = v.get("spell").and_then(|p| serde_json::from_value(p.clone()).ok()) {
+            s.spell = p;
+        }
         if let Some(j) = v.get("job_start").and_then(|j| serde_json::from_value::<crate::gcode::JobStart>(j.clone()).ok()) {
             let ok = |v: f64| if v.is_finite() { v } else { 0.0 };
             s.job_start = crate::gcode::JobStart { anchor: [j.anchor[0].min(2), j.anchor[1].min(2)], user_origin: (ok(j.user_origin.0), ok(j.user_origin.1)), ..j };

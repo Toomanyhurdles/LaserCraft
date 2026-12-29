@@ -155,6 +155,72 @@ pub fn text_outline(text: &str, font_spec: &str, height: f64, style: &TextStyle,
     lines_out
 }
 
+/// Lines just under some words of a text (byte ranges), where `text_outline` puts them. Not for text on a curve.
+/// Stacked letters get a line beside them.
+pub fn word_lines(text: &str, font_spec: &str, height: f64, style: &TextStyle, words: &[std::ops::Range<usize>]) -> Vec<[P2; 2]> {
+    let stacked = style.flow == TextFlow::Stacked;
+    // the same text with everything but the word left out would move, so measure what comes before and with it
+    let one = TextStyle { flow: TextFlow::Across, path: None, warp: None, weld: false, ..style.clone() };
+    let spec = crate::fonts::FontSpec::parse(font_spec);
+    let chosen = crate::fonts::load_face(&spec);
+    let fake_bold = chosen.as_ref().map(|l| l.fake_bold).unwrap_or(spec.bold);
+    let Some(font) = chosen.as_ref().map(|l| &l.font).or_else(|| default_font()) else { return Vec::new() };
+    let units = font.height_unscaled() as f64;
+    let scale = if units > 0.0 { height * 1.4 / units } else { 1.0 };
+    let em = font.units_per_em().map(|e| e as f64).unwrap_or(units);
+    let extra = one.letter_spacing / scale.max(1e-9) + if fake_bold { 2.0 * em * BOLD_GROW } else { 0.0 };
+    let wide = |s: &str| -> f64 {
+        let mut prev = None;
+        let mut w = 0.0;
+        for ch in s.chars() {
+            let g = font.glyph_id(ch);
+            if let Some(p) = prev {
+                w += font.kern_unscaled(p, g) as f64;
+            }
+            w += font.h_advance_unscaled(g) as f64 + extra;
+            prev = Some(g);
+        }
+        w
+    };
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (li, line) in text.split('\n').enumerate() {
+        let here = start..start + line.len();
+        start = here.end + 1;
+        for w in words.iter().filter(|w| w.start >= here.start && w.end <= here.end) {
+            let (from, to) = (w.start - here.start, w.end - here.start);
+            let case = |s: &str| one.case.apply(s);
+            if stacked {
+                // beside the letters: their heights, measured by laying out the column's letters up to there
+                let lay = |s: &str| {
+                    let l = text_outline(s, font_spec, height, &TextStyle { flow: TextFlow::Stacked, path: None, warp: None, ..style.clone() }, 0.5);
+                    BBox::from_points(l.iter().flatten())
+                };
+                let all = text_outline(text, font_spec, height, &TextStyle { path: None, warp: None, ..style.clone() }, 0.5);
+                let whole = BBox::from_points(all.iter().flatten());
+                if text.contains('\n') {
+                    // (several columns: under the whole text)
+                    out.push([p2(whole.min.x, whole.min.y - height * 0.18), p2(whole.max.x, whole.min.y - height * 0.18)]);
+                    continue;
+                }
+                let before = if from == 0 { height } else { lay(&line[..from]).min.y - height * STACK_GAP };
+                out.push([p2(whole.min.x - height * 0.18, before), p2(whole.min.x - height * 0.18, lay(&line[..to]).min.y)]);
+                continue;
+            }
+            let half = (wide(&case(line)) - if line.is_empty() { 0.0 } else { one.letter_spacing / scale.max(1e-9) }) / 2.0;
+            let y = -(li as f64) * units * 1.15 * scale - height * 0.18;
+            let x = |s: &str| (wide(&case(s)) - half) * scale;
+            let mut l = [p2(x(&line[..from]), y), p2(x(&line[..to]) - one.letter_spacing, y)];
+            if style.flow == TextFlow::Turned {
+                let m = height / 2.0;
+                l = l.map(|p| p2(p.y - m, m - p.x));
+            }
+            out.push(l);
+        }
+    }
+    out
+}
+
 /// The space between stacked letters, and between columns, as a part of the text's height.
 const STACK_GAP: f64 = 0.24;
 const COLUMN_GAP: f64 = 0.6;

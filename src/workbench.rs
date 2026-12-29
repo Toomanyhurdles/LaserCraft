@@ -99,7 +99,7 @@ pub const MENUS: &[(&str, &[Item])] = &[
             Do(Action::ToolWarp),
             Sub(
                 "Text",
-                &[Do(Action::TextOnPath), Do(Action::TextOnCircle), Do(Action::VariableText), Do(Action::Bolden), Do(Action::StencilBridges)],
+                &[Do(Action::TextOnPath), Do(Action::TextOnCircle), Do(Action::VariableText), Do(Action::CheckSpelling), Do(Action::Bolden), Do(Action::StencilBridges)],
             ),
             Sub(
                 "Image",

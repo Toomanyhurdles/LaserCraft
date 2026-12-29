@@ -36,6 +36,7 @@ tiny-skia = { version = "0.12.0", default-features = false, features = ["std"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # Spell check with Hunspell dictionaries (MPL-2.0).
 spellbook = "0.4"
+encoding_rs = "0.8"
 
 # Desktop only: windows on Wayland/X11, native dialogs, USB/serial lasers, HTTPS to AI services.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

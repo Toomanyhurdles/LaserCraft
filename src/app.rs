@@ -460,10 +460,15 @@ pub struct App {
     pub materials_dirty: bool,
     pub save_material: Option<crate::matwin::SaveMaterial>,
     pub win_nest: bool,
+    /// Check Spelling.
+    pub win_spell: bool,
+    pub spell: crate::spell::Speller,
     /// Distance Between Parts: the two parts and how they are measured.
     pub pair: crate::distance::Pair,
     /// How many parts the selection makes: (what it was counted for, the number).
-    pub nest_count: Option<((u64, usize, u64, bool, bool), usize)>,
+    pub nest_count: Option<((u64, usize, u64, bool, bool, bool), usize)>,
+    /// Nest took drawings apart, and this is the project's revision since.
+    pub nest_apart: Option<u64>,
     /// The question before a recut.
     pub win_recut: bool,
     /// The job being made is a recut: only the marked places.
@@ -507,13 +512,14 @@ pub enum Pick {
     Shortcuts = 6,
     Materials = 7,
     Boards = 8,
+    Dictionary = 9,
 }
 
 impl Pick {
     /// (used when the browser hands a picked file over)
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn from_u8(v: u8) -> Option<Pick> {
-        [Pick::Open, Pick::Import, Pick::VarText, Pick::CameraPhoto, Pick::Lbdev, Pick::Shortcuts, Pick::Materials, Pick::Boards].into_iter().find(|p| *p as u8 == v)
+        [Pick::Open, Pick::Import, Pick::VarText, Pick::CameraPhoto, Pick::Lbdev, Pick::Shortcuts, Pick::Materials, Pick::Boards, Pick::Dictionary].into_iter().find(|p| *p as u8 == v)
     }
 }
 
@@ -658,7 +664,10 @@ impl App {
             win_nest: false,
             win_recut: false,
             pair: Default::default(),
+            win_spell: false,
+            spell: Default::default(),
             nest_count: None,
+            nest_apart: None,
             recutting: false,
             recut_plan: None,
             rename: None,
@@ -1242,6 +1251,7 @@ impl App {
             Pick::Open => self.open_bytes(name, bytes, path, now),
             Pick::Import => self.import_bytes(name, bytes, now),
             Pick::Boards => self.add_files_as_boards(vec![(name.to_string(), bytes)], now),
+            Pick::Dictionary => self.add_dictionary(name, &bytes, path.as_deref(), now),
             Pick::Lbdev => self.import_lbdev(&String::from_utf8_lossy(&bytes), now),
             Pick::Materials => match crate::materials::Library::from_json(&String::from_utf8_lossy(&bytes)) {
                 Ok(l) => {
@@ -2399,6 +2409,7 @@ impl App {
             Action::ToolStartPoint => self.set_tool(Tool::StartPoint),
             Action::ToolRecut => self.set_tool(Tool::Recut),
             Action::ToolDistance => self.start_distance(),
+            Action::CheckSpelling => self.win_spell = true,
             Action::LaserRecut => match self.why_no_recut() {
                 Some(why) => {
                     if self.marks().is_empty() {

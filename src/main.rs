@@ -59,6 +59,7 @@ mod settings;
 mod shortcuts;
 mod sketch;
 mod snap;
+mod spell;
 mod wand;
 mod ai;
 mod text;
@@ -282,6 +283,21 @@ impl Root {
                     app.tool = app::Tool::Recut;
                     app.open_panel(app::SideTab::Laser);
                     app.win_recut = t_is(&app, "recutask");
+                }
+                // misspelled words: on the artboard, in Properties and in the Check Spelling window
+                "spell" | "spelling" => {
+                    app.doc = model::Document::default();
+                    app.keep_boards();
+                    app.settings.spell = spell::SpellSettings { lang: "en_AU".into(), ..Default::default() };
+                    let b = app.board_rect();
+                    for (k, (t, flow)) in [("Happy Birhtday Grandma", model::TextFlow::Across), ("Wellcome to our colourfull\nworkshop", model::TextFlow::Across), ("Recieved", model::TextFlow::Stacked)].into_iter().enumerate() {
+                        let style = model::TextStyle { flow, ..Default::default() };
+                        let at = geom::Xform::translate(b.min.x + b.width() * [0.4, 0.4, 0.9][k], b.min.y + b.height() * [0.75, 0.45, 0.8][k]);
+                        app.doc.shapes.push(model::Shape::new(model::ShapeKind::Text { text: t.into(), font: fonts::DEFAULT_FONT.into(), height: b.height() * 0.08, style, backup: None }, at, 1));
+                    }
+                    app.sel = vec![1];
+                    app.open_panel(app::SideTab::Properties);
+                    app.win_spell = t_is(&app, "spelling");
                 }
                 // two parts and the distance between them; vertical text
                 "distance" | "vertical" => {
